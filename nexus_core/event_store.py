@@ -23,7 +23,16 @@ def save_event(
     event_type,
     message,
     details=None,
+    *,
+    event_timestamp=None,
 ):
+    """Persist an event; optionally retain its original detection timestamp."""
+    if event_timestamp is not None and not isinstance(event_timestamp, str):
+        raise TypeError("event_timestamp must be an ISO timestamp string or None")
+    timestamp = (
+        datetime.now().isoformat(timespec="seconds")
+        if event_timestamp is None else event_timestamp
+    )
     initialize_events()
 
     with sqlite3.connect(DB_PATH) as db:
@@ -37,9 +46,7 @@ def save_event(
             )
             VALUES (?, ?, ?, ?, ?)
         """, (
-            datetime.now().isoformat(
-                timespec="seconds"
-            ),
+            timestamp,
             component,
             event_type,
             message,

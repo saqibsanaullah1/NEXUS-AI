@@ -1,4 +1,6 @@
 import time
+from collections import deque
+from dataclasses import dataclass
 from datetime import datetime
 
 from nexus_core.system_monitor import get_system_status
@@ -14,6 +16,19 @@ from nexus_core.event_store import initialize_events, save_event
 CHECK_INTERVAL = 15
 INTERNET_INTERVAL = 120
 CONFIRM_CHECKS = 2
+
+# Event backlog is process-local; a crash/restart cannot recover unsaved entries.
+MAX_PENDING_EVENTS = 1024
+MAX_EVENT_WRITES_PER_CYCLE = 32
+
+
+@dataclass(frozen=True)
+class PendingEvent:
+    timestamp: str
+    component: str
+    event_type: str
+    message: str
+    details: str | None = None
 
 
 def now():
@@ -92,6 +107,8 @@ def main():
     print("Stop: Ctrl+C\n", flush=True)
 
     active = {}
+    pending = deque()
+    overflow_count = 0
 
     cpu_policy = AlertPolicy(
         high_threshold=85,
@@ -99,7 +116,6 @@ def main():
         high_checks=3,
         recovery_checks=2,
     )
-
     ram_policy = AlertPolicy(
         high_threshold=85,
         recovery_threshold=70,
@@ -114,6 +130,51 @@ def main():
     internet_failures = 0
     next_internet_check = 0
 
+    def record_transition(component, event_type, message, details=None):
+        """Record detection before I/O; attempt one notification per transition."""
+        nonlocal overflow_count
+        observed_at = datetime.now().isoformat(timespec="seconds")
+        event = PendingEvent(observed_at, component, event_type, message, details)
+
+        if len(pending) >= MAX_PENDING_EVENTS:
+            overflow_count += 1
+            print(
+                f"[{now()}] CRITICAL: pending queue full; "
+                f"{component}/{event_type} NOT queued (total lost={overflow_count})",
+                flush=True,
+            )
+        else:
+            pending.append(event)
+
+        title = "NEXUS SYSTEM ALERT" if event_type == "alert" else "NEXUS RECOVERY"
+        notice = message + ("\n" + details if details else "")
+        try:
+            send_notification(title, notice, urgency="normal")
+        except Exception as exc:
+            print(f"[{now()}] Notification error: {type(exc).__name__}", flush=True)
+
+    def deliver_pending():
+        """FIFO retries: stop at first failure to preserve original ordering."""
+        for _ in range(MAX_EVENT_WRITES_PER_CYCLE):
+            if not pending:
+                return
+            event = pending[0]
+            try:
+                save_event(
+                    event.component,
+                    event.event_type,
+                    event.message,
+                    event.details,
+                    event_timestamp=event.timestamp,
+                )
+            except Exception as exc:
+                print(
+                    f"[{now()}] Monitor error: {type(exc).__name__} {exc}",
+                    flush=True,
+                )
+                return
+            pending.popleft()  # Remove only after successful SQLite commit.
+
     try:
         while True:
             cycle_start = time.monotonic()
@@ -126,155 +187,66 @@ def main():
                     internet_state = "unknown"
                     internet_failures = 0
                     next_internet_check = 0
-
                 elif cycle_start >= next_internet_check:
                     result = check_internet()
-
                     if result["internet_available"]:
                         internet_failures = 0
                         internet_state = "available"
                     else:
                         internet_failures += 1
+                        internet_state = (
+                            "unavailable" if internet_failures >= 2 else "unknown"
+                        )
+                    next_internet_check = time.monotonic() + INTERNET_INTERVAL
 
-                        if internet_failures >= 2:
-                            internet_state = "unavailable"
-                        else:
-                            internet_state = "unknown"
-
-                    next_internet_check = (
-                        time.monotonic() + INTERNET_INTERVAL
+                try:
+                    save_reading(system, network, internet_state)
+                except Exception as exc:
+                    # Missing one history sample must not skip alert detection.
+                    print(
+                        f"[{now()}] Monitor error: {type(exc).__name__} {exc}",
+                        flush=True,
                     )
 
-                save_reading(
-                    system,
-                    network,
-                    internet_state,
-                )
-
-                cpu_event = cpu_policy.update(
-                    system["cpu_percent"]
-                )
-
-                ram_event = ram_policy.update(
-                    system["ram_percent"]
-                )
-
-                for component, event, message in (
-                    (
-                        "cpu",
-                        cpu_event,
-                        "CPU usage sustained high hai.",
-                    ),
-                    (
-                        "memory",
-                        ram_event,
-                        "RAM usage sustained high hai.",
-                    ),
+                # Advance both policies before any event database writes.
+                cpu_event = cpu_policy.update(system["cpu_percent"])
+                ram_event = ram_policy.update(system["ram_percent"])
+                for component, event_type, message in (
+                    ("cpu", cpu_event, "CPU usage sustained high hai."),
+                    ("memory", ram_event, "RAM usage sustained high hai."),
                 ):
-                    if event == "alert":
+                    if event_type == "alert":
                         details = investigate(component)
-                        notification = message
-
-                        if details:
-                            notification += "\n" + details
-
-                        print(
-                            f"[{now()}] ALERT: {notification}",
-                            flush=True,
-                        )
-
-                        send_notification(
-                            "NEXUS SYSTEM ALERT",
-                            notification,
-                            urgency="normal",
-                        )
-
-                        save_event(
-                            component,
-                            "alert",
-                            message,
-                            details or None,
-                        )
-
+                        notice = message + ("\n" + details if details else "")
+                        print(f"[{now()}] ALERT: {notice}", flush=True)
                         active[component] = message
-
-                    elif event == "recovered":
-                        print(
-                            f"[{now()}] RECOVERED: {component}",
-                            flush=True,
-                        )
-
-                        recovery_message = (
-                            f"{component} normal ho gaya."
-                        )
-
-                        send_notification(
-                            "NEXUS RECOVERY",
-                            recovery_message,
-                        )
-
-                        save_event(
-                            component,
-                            "recovered",
-                            recovery_message,
-                        )
-
+                        record_transition(component, "alert", message, details or None)
+                    elif event_type == "recovered":
+                        print(f"[{now()}] RECOVERED: {component}", flush=True)
                         active.pop(component, None)
+                        record_transition(
+                            component, "recovered", f"{component} normal ho gaya."
+                        )
 
-                # Storage / Wi-Fi / Internet still use direct rules.
                 other_issues = detect_issues(
-                    {
-                        **system,
-                        "cpu_percent": 0,
-                        "ram_percent": 0,
-                    },
+                    {**system, "cpu_percent": 0, "ram_percent": 0},
                     network,
                     internet_state,
                 )
-
                 for component, message in other_issues.items():
                     if component not in active:
-                        send_notification(
-                            "NEXUS SYSTEM ALERT",
-                            message,
-                            urgency="normal",
-                        )
-
-                        save_event(
-                            component,
-                            "alert",
-                            message,
-                        )
-
+                        # State advances on detection, not database write success.
                         active[component] = message
+                        record_transition(component, "alert", message)
 
                 for component in ("storage", "wifi", "internet"):
-                    if (
-                        component in active
-                        and component not in other_issues
-                    ):
-                        if (
-                            component == "internet"
-                            and internet_state != "available"
-                        ):
+                    if component in active and component not in other_issues:
+                        if component == "internet" and internet_state != "available":
                             continue
-
-                        recovery_message = (
-                            f"{component} normal ho gaya."
-                        )
-
-                        send_notification(
-                            "NEXUS RECOVERY",
-                            recovery_message,
-                        )
-
-                        save_event(
-                            component,
-                            "recovered",
-                            recovery_message,
-                        )
-
                         active.pop(component, None)
+                        record_transition(
+                            component, "recovered", f"{component} normal ho gaya."
+                        )
 
                 print(
                     f"[{now()}] "
@@ -288,17 +260,24 @@ def main():
 
             except Exception as exc:
                 print(
-                    f"[{now()}] Monitor error:",
-                    type(exc).__name__,
-                    str(exc),
+                    f"[{now()}] Monitor error: {type(exc).__name__} {exc}",
                     flush=True,
                 )
 
+            # Attempt delivery even if this cycle's observation/processing failed.
+            deliver_pending()
             elapsed = time.monotonic() - cycle_start
             time.sleep(max(0, CHECK_INTERVAL - elapsed))
 
     except KeyboardInterrupt:
         print("\n✅ NEXUS v5.2 stopped safely.")
+        if pending or overflow_count:
+            print(
+                f"CRITICAL: {len(pending)} unsaved pending events at shutdown; "
+                f"{overflow_count} queue overflow losses. In-memory events "
+                f"are not durable across restart.",
+                flush=True,
+            )
 
 
 if __name__ == "__main__":
