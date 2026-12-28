@@ -4,6 +4,12 @@
 #   bash rollback.sh              → rollback to v5.2-stable (default)
 #   bash rollback.sh v5.2-stable  → rollback to v5.2-stable
 #   bash rollback.sh nexus-pm-v5.3.0 → switch to v5.3.0
+#
+# NOTE: Yeh script sub-shell mein chalti hai, isliye parent shell ka venv
+#       change nahi hota. Script ke baad manually activate karo:
+#         source venv_v5_2/bin/activate
+#       ya:
+#         source venv_v5_3_test/bin/activate
 
 set -e
 
@@ -12,11 +18,11 @@ TAG="${1:-v5.2-stable}"
 case "$TAG" in
     v5.2-stable)
         VENV="venv_v5_2"
-        ENTRY="nexus_core/proactive_monitor_v5_2.py"
+        ENTRY="nexus_core.proactive_monitor_v5_2"
         ;;
     nexus-pm-v5.3.0)
         VENV="venv_v5_3_test"
-        ENTRY="nexus_core/proactive_monitor_v5_3.py"
+        ENTRY="nexus_core.proactive_monitor_v5_3"
         ;;
     *)
         echo "❌ Unknown tag: $TAG"
@@ -27,35 +33,21 @@ esac
 
 echo "🔄 Switching to $TAG (venv: $VENV) ..."
 
-# 1. Check tag exists
 if ! git rev-parse "$TAG" >/dev/null 2>&1; then
     echo "❌ Tag $TAG not found. Available tags:"
     git tag -l
     exit 1
 fi
 
-# 2. Checkout code at tag (working tree only, keeps uncommitted changes safe)
-git checkout "$TAG" -- .
+# Checkout only code folders (avoid re-adding .bak files from old tags)
+git checkout "$TAG" -- nexus_core/ tests/ requirements_v5_2.lock.txt requirements_v5_3.lock.txt 2>/dev/null || true
 
-# 3. Ensure venv exists
-if [ ! -d "$VENV" ]; then
-    echo "⚠️  $VENV missing. Creating from lock file..."
-    python3 -m venv "$VENV"
-    source "$VENV/bin/activate"
-    pip install --upgrade pip
-    if [ -f requirements_v5_2.lock.txt ]; then
-        pip install -r requirements_v5_2.lock.txt
-    fi
-else
-    source "$VENV/bin/activate"
-fi
-
-echo "✅ Rolled back to $TAG"
+echo "✅ Code rolled back to $TAG"
 echo "🎯 Active venv: $(which python)"
 echo ""
-echo "Ab yeh chalao:"
-if [ "$TAG" = "nexus-pm-v5.3.0" ]; then
-    echo "  python -m nexus_core.proactive_monitor_v5_3"
-else
-    echo "  python -m nexus_core.proactive_monitor_v5_2"
-fi
+echo "⚠️  NOTE: Yeh script ne code rollback kiya hai."
+echo "   Parent shell ka venv change nahi hua. Manually activate karo:"
+echo "     source $VENV/bin/activate"
+echo ""
+echo "Phir chalao:"
+echo "  python -m $ENTRY"
