@@ -1,12 +1,16 @@
 import glob
+import sys
 import json
 import os
+import subprocess
 import psutil
 from datetime import datetime
 
 
 
 def _battery_fallback():
+    if not sys.platform.startswith("linux"):
+        return None, None
     for d in glob.glob("/sys/class/power_supply/*"):
         try:
             if open(os.path.join(d, "type")).read().strip() != "Battery":
@@ -28,6 +32,18 @@ def get_system_status():
         battery_percent, charging = battery.percent, battery.power_plugged
     else:
         battery_percent, charging = _battery_fallback()
+    if battery_percent is None:
+        # Termux battery status (Android/Termux only)
+        try:
+            out = subprocess.run(
+                ["termux-battery-status"], capture_output=True, text=True, timeout=3
+            )
+            if out.returncode == 0:
+                data = json.loads(out.stdout)
+                battery_percent = data.get("percentage")
+                charging = data.get("status") == "CHARGING"
+        except Exception:
+            pass
 
     status = {
         "timestamp": datetime.now().isoformat(timespec="seconds"),

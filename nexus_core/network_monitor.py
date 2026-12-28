@@ -1,4 +1,5 @@
 import json
+import sys
 import subprocess
 from datetime import datetime
 
@@ -22,7 +23,57 @@ def run_command(command):
         return None
 
 
+def _windows_network_status():
+    """Windows 11: netsh wlan show interfaces se Wi-Fi state."""
+    data = run_command(["netsh", "wlan", "show", "interfaces"])
+    wifi_enabled = True if data else None
+    wifi_connected = False
+    network_name = None
+    if data:
+        for line in data.splitlines():
+            l = line.strip()
+            if l.startswith("State") and ":" in l:
+                wifi_connected = "connected" in l.split(":", 1)[1].strip().lower()
+            if l.startswith("SSID") and "BSSID" not in l and ":" in l:
+                network_name = l.split(":", 1)[1].strip()
+    return {
+        "timestamp": datetime.now().isoformat(timespec="seconds"),
+        "wifi_enabled": wifi_enabled,
+        "wifi_devices": [],
+        "wifi_connected": wifi_connected,
+        "network_name": network_name,
+        "default_route_available": True,
+        "internet_status": "not_tested",
+    }
+
+
+def _termux_network_status():
+    """Termux: termux-wifi-connectioninfo se Wi-Fi state."""
+    out = run_command(["termux-wifi-connectioninfo"])
+    if out:
+        try:
+            data = json.loads(out)
+            return {
+                "timestamp": datetime.now().isoformat(timespec="seconds"),
+                "wifi_enabled": data.get("supplicant_state") == "COMPLETED",
+                "wifi_devices": [],
+                "wifi_connected": bool(data.get("ssid")),
+                "network_name": data.get("ssid"),
+                "default_route_available": True,
+                "internet_status": "not_tested",
+            }
+        except Exception:
+            pass
+    return None
+
+
 def get_network_status():
+    if sys.platform == "win32":
+        return _windows_network_status()
+    if sys.platform.startswith("linux") and run_command(["termux-wifi-connectioninfo"]):
+        t = _termux_network_status()
+        if t:
+            return t
     wifi_state = run_command([
         "nmcli", "-g", "WIFI", "general"
     ])

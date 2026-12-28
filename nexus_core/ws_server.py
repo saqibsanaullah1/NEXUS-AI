@@ -22,9 +22,11 @@ import hashlib
 import json
 import os
 import socket
+import sqlite3
 import struct
 import threading
 import time
+from datetime import datetime, timedelta
 import urllib.request
 
 HOST = os.environ.get("NEXUS_WS_HOST", "0.0.0.0")
@@ -32,6 +34,10 @@ PORT = int(os.environ.get("NEXUS_WS_PORT", "8766"))
 TOKEN = os.environ.get("NEXUS_MOBILE_TOKEN", "")
 HTTP_BASE = os.environ.get("NEXUS_HTTP_BASE", "http://127.0.0.1:8765").rstrip("/")
 WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
+HISTORY_DB = os.environ.get(
+    "NEXUS_HISTORY_DB",
+    os.path.expanduser("~/.local/share/nexus-ai/history.db"),
+)
 
 
 
@@ -44,7 +50,15 @@ def _read_text(path):
 
 
 def battery_info():
-    """Linux power_supply se battery status aur AC plugged parho."""
+    """Linux power_supply se battery status; Windows/Termux ke liye psutil fallback."""
+    try:
+        import psutil
+        b = psutil.sensors_battery()
+        if b:
+            status = "Charging" if b.power_plugged else "Discharging"
+            return (status, b.percent)
+    except Exception:
+        pass
     ac_online = None
     battery = None
     for base in sorted(glob.glob("/sys/class/power_supply/*")):
@@ -78,6 +92,104 @@ def battery_info():
     }
 
 
+_COMPONENT_LABELS = {
+    "memory": "RAM",
+    "ram": "RAM",
+    "cpu": "CPU",
+    "disk": "Disk",
+    "battery": "Battery",
+    "internet": "Internet",
+    "wifi": "Wi-Fi",
+    "network": "Network",
+    "system": "System",
+}
+
+
+def _event_epoch_ms(value):
+    """ISO text timestamp ko epoch milliseconds mein badlo."""
+    try:
+        dt = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+        if dt.tzinfo is None:
+            dt = dt.astimezone()
+        return int(dt.timestamp() * 1000)
+    except Exception:
+        return int(time.time() * 1000)
+
+
+def _map_event(row_id, event_id, timestamp, component, event_type, message, details):
+    comp_key = str(component or "system").strip().lower()
+    comp = _COMPONENT_LABELS.get(comp_key, comp_key.replace("_", " ").title())
+    kind = str(event_type or "").strip().lower()
+    if kind == "alert":
+        title = comp + " alert"
+        level = "Critical" if "critical" in str(message).lower() else "Warning"
+    elif kind in ("recovered", "recovery"):
+        title = comp + " recovered"
+        level = "Info"
+    else:
+        title = comp + " " + (kind or "event")
+        level = "Info"
+    detail = str(message or "").strip()
+    if details:
+        detail = (detail + "\n" + str(details).strip()).strip()
+    return {
+        "id": event_id or ("sys-" + str(row_id)),
+        "timestamp": _event_epoch_ms(timestamp),
+        "title": title,
+        "detail": detail,
+        "level": level,
+        "component": comp,
+        "event_type": kind,
+        "source": "laptop-monitor",
+    }
+
+
+def recent_events(limit=50):
+    """system_events + pending outbox se pichle 24 ghante ke events.
+
+    v5.3 monitor outbox se system_events mein deliver karke row delete
+    kar deta hai, is liye asal history system_events hai. Outbox bhi
+    parhte hain taake jo event abhi deliver nahi hua wo bhi app ko
+    mil jaye. App event id se dedupe karti hai.
+    """
+    if not os.path.exists(HISTORY_DB):
+        return []
+    cutoff = (datetime.now() - timedelta(hours=24)).isoformat(timespec="seconds")
+    events = {}
+    try:
+        db = sqlite3.connect("file:" + HISTORY_DB + "?mode=ro", uri=True, timeout=2)
+        try:
+            try:
+                rows = db.execute(
+                    "SELECT id, event_id, timestamp, component, event_type,"
+                    " message, details FROM system_events"
+                    " WHERE timestamp >= ? ORDER BY id DESC LIMIT ?",
+                    (cutoff, limit),
+                ).fetchall()
+                for row in rows:
+                    ev = _map_event(*row)
+                    events[ev["id"]] = ev
+            except sqlite3.Error:
+                pass
+            try:
+                rows = db.execute(
+                    "SELECT outbox_id, event_id, timestamp, component,"
+                    " event_type, message, details FROM event_outbox"
+                    " WHERE timestamp >= ? ORDER BY outbox_id DESC LIMIT ?",
+                    (cutoff, limit),
+                ).fetchall()
+                for row in rows:
+                    ev = _map_event(*row)
+                    events.setdefault(ev["id"], ev)
+            except sqlite3.Error:
+                pass
+        finally:
+            db.close()
+    except Exception:
+        return []
+    return sorted(events.values(), key=lambda e: e["timestamp"], reverse=True)[:limit]
+
+
 def http_status():
     req = urllib.request.Request(
         HTTP_BASE + "/api/status",
@@ -94,6 +206,8 @@ def http_status():
         for key, value in info.items():
             if value is not None:
                 system[key] = value
+    if isinstance(data, dict):
+        data["pending_events"] = recent_events()
     return data
 
 
