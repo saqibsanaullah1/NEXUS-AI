@@ -8,6 +8,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from nexus_core.internet_monitor import check_internet
 from nexus_core.network_monitor import get_network_status
 from nexus_core.system_monitor import get_system_status
+from nexus_core.process_analyzer import analyze_processes
+from nexus_core import event_store
 
 TOKEN = os.environ.get("NEXUS_MOBILE_TOKEN", "")
 _internet_cache = {"time": 0, "value": None}
@@ -165,7 +167,7 @@ def handle_command(text):
     if t in ("hi", "hello", "hey"):
         return "Hello. Type 'help' to see commands."
     if t == "help":
-        return "Commands: time, date, battery, cpu, ram, disk, internet, wifi, status"
+        return "Commands: time, date, battery, cpu, ram, disk, internet, wifi, status, top, logs (alias: alerts)"
     if t == "time":
         return time.strftime("Time is %I:%M %p")
     if t == "date":
@@ -186,7 +188,21 @@ def handle_command(text):
     if t == "disk":
         return f"Disk usage: {sys.get('disk_percent')}%, free: {sys.get('disk_free_gb')} GB"
     if t == "internet":
-        return f"Internet: {net_status}"
+        if not isinstance(net_status, dict):
+            return f"Internet: {net_status}"
+        avail = net_status.get("internet_available")
+        dns = net_status.get("dns_working")
+        https = net_status.get("https_working")
+        lat = net_status.get("latency_ms")
+        err = net_status.get("error")
+        state = "Available" if avail else "Unavailable"
+        parts = [f"DNS={'OK' if dns else 'FAIL'}", f"HTTPS={'OK' if https else 'FAIL'}"]
+        if lat is not None:
+            parts.append(f"{lat}ms")
+        line = f"Internet: {state} ({', '.join(parts)})"
+        if err and not avail:
+            line += f" — {err}"
+        return line
     if t in ("wifi", "network"):
         return f"WiFi enabled: {net.get('wifi_enabled')}, connected: {net.get('wifi_connected')}"
     if t == "status":
@@ -195,6 +211,55 @@ def handle_command(text):
         if sys.get('battery_percent') is not None:
             out += f", Battery {sys.get('battery_percent')}%"
         return out
+    if t == "top":
+        try:
+            report = analyze_processes(limit=3)
+            lines = []
+            cpu_procs = report.get("top_cpu_processes") or []
+            ram_procs = report.get("top_ram_processes") or []
+            if cpu_procs:
+                lines.append("Top CPU: " + ", ".join(f"{p['name']} (PID {p['pid']})" for p in cpu_procs))
+            else:
+                lines.append("Top CPU: (none)")
+            if ram_procs:
+                lines.append("Top RAM: " + ", ".join(f"{p['name']} (PID {p['pid']})" for p in ram_procs))
+            else:
+                lines.append("Top RAM: (none)")
+            return "\n".join(lines)
+        except Exception as exc:
+            return f"Top error: {type(exc).__name__}"
+    if t in ("logs", "alerts"):
+        try:
+            conn = event_store._connect() if hasattr(event_store, "_connect") else None
+            if conn is not None:
+                try:
+                    rows = conn.execute(
+                        "SELECT timestamp, component, event_type, message FROM system_events ORDER BY id DESC LIMIT 5"
+                    ).fetchall()
+                finally:
+                    conn.close()
+            else:
+                import sqlite3
+                from pathlib import Path
+                rows = []
+                db_path = getattr(event_store, "DB_PATH", None)
+                if db_path:
+                    c = sqlite3.connect(Path(db_path))
+                    try:
+                        rows = c.execute(
+                            "SELECT timestamp, component, event_type, message FROM system_events ORDER BY id DESC LIMIT 5"
+                        ).fetchall()
+                    finally:
+                        c.close()
+            if not rows:
+                return "No alerts/events found."
+            lines = ["Recent alerts (last 5):"]
+            for ts, comp, etype, msg in rows:
+                short_ts = ts.split("T")[-1] if "T" in ts else ts
+                lines.append(f"[{short_ts}] {comp}/{etype}: {msg}")
+            return "\n".join(lines)
+        except Exception as exc:
+            return f"Logs error: {type(exc).__name__}"
     return "Unknown command. Type 'help'."
 
 class Handler(BaseHTTPRequestHandler):
