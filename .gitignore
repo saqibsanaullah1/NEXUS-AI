@@ -1,62 +1,32 @@
-.env
-
-# === NEXUS AI - Security ===
-
-# Secrets
-.env.*
-*.pem
-*.key
-
-# Python environments
-.venv/
-venv/
+# Python
 __pycache__/
-*.py[cod]
+*.pyc
+*.pyo
+*.pyd
+*.egg-info/
+.venv/
+venv_*/
+env/
 
-# Testing caches
-.pytest_cache/
-.mypy_cache/
-.ruff_cache/
-.coverage
-htmlcov/
+# Backup / temp files
+*.bak
+*.bak2
+*.bak3
+*.before_*
+*.orig
+*.tmp
+*.swp
+*~
 
-# SQLite databases
-*.db
-*.db-*
-*.sqlite
-*.sqlite-*
-*.sqlite3
-*.sqlite3-*
+# IDE
+.vscode/
+.idea/
 
-# Private audio
-/audio/
-/recordings/
-*.wav
-*.mp3
-*.flac
-*.ogg
-
-# Logs
-/logs/
+# Logs / DB
 *.log
-*.log.*
+*.sqlite
+*.db
 
-# Backups and archives
-/backups/
-*.zip
-*.tar
-*.tar.gz
-
-# AI models
-/models/
-*.gguf
-*.safetensors
-*.onnx
-*.bin
-
-# Generated outputs
-/build/
-/dist/
-
-# External dependency (separate Git repository)
-/engines/whisper.cpp/
+# OS
+.DS_Store
+Thumbs.db
