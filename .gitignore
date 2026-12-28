@@ -31,3 +31,12 @@ env/
 .DS_Store
 Thumbs.db
 .env
+
+# Audio / model / test artifacts
+audio/
+backups/
+bin/
+engines/
+models/
+*.wav
+nexus-v5.3.0-source.txt
