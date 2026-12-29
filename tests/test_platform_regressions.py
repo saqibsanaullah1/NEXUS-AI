@@ -34,5 +34,32 @@ class PlatformRegressions(unittest.TestCase):
             self.assertNotIn("Unavailable", mobile_server.handle_command("internet"))
 
 
+
+class WifiHysteresisRegressions(unittest.TestCase):
+    """P1-A + P1-B: Wi-Fi hysteresis + Ethernet-only suppress."""
+
+    def test_ethernet_only_suppresses_wifi_alert(self):
+        from nexus_core import proactive_monitor_v5_3 as monitor
+        sys_ok = {"cpu_percent": 5, "ram_percent": 20, "disk_percent": 40}
+        net_eth = {
+            "wifi_connected": False,
+            "wifi_enabled": None,
+            "wifi_devices": [],
+        }
+        issues = monitor.detect_issues(sys_ok, net_eth, "unknown")
+        self.assertNotIn("wifi", issues)
+
+    def test_wifi_hardware_disabled_still_alerts(self):
+        from nexus_core import proactive_monitor_v5_3 as monitor
+        sys_ok = {"cpu_percent": 5, "ram_percent": 20, "disk_percent": 40}
+        net_off = {
+            "wifi_connected": False,
+            "wifi_enabled": False,
+            "wifi_devices": [{"device": "wlan0"}],
+        }
+        issues = monitor.detect_issues(sys_ok, net_off, "unknown")
+        self.assertIn("wifi", issues)
+
+
 if __name__ == "__main__":
     unittest.main()

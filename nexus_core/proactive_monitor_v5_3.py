@@ -611,7 +611,14 @@ def detect_issues(
     if system["disk_percent"] >= 90:
         issues["storage"] = "Storage 90% se zyada bhar chuki hai."
 
-    if not network["wifi_connected"]:
+    wifi_devices = network.get("wifi_devices")
+    wifi_enabled = network.get("wifi_enabled")
+    # P1-B: Ethernet-only PC par Wi-Fi hardware hi nahi hota
+    # (wifi_devices == [] aur wifi_enabled is None) -> alert suppress karo.
+    wifi_capable = not (
+        wifi_devices == [] and wifi_enabled is None
+    )
+    if wifi_capable and not network["wifi_connected"]:
         issues["wifi"] = "Wi-Fi disconnected hai."
 
     # Wi-Fi disconnected hone par alag internet alert nahi.
@@ -707,6 +714,7 @@ def main() -> int:
     internet_state = "unknown"
     internet_failures = 0
     next_internet_check = 0.0
+    wifi_failures = 0
 
     def mark_notified(event_id: str) -> bool:
         """Return ``True`` if notification has not yet been attempted for ``event_id``."""
@@ -824,11 +832,15 @@ def main() -> int:
                 system = get_system_status()
                 network = get_network_status()
 
+                # P1-A: Wi-Fi hysteresis — 2 consecutive disconnected checks
                 if not network["wifi_connected"]:
+                    wifi_failures += 1
                     internet_state = "unknown"
                     internet_failures = 0
                     next_internet_check = 0.0
-                elif cycle_start >= next_internet_check:
+                else:
+                    wifi_failures = 0
+                if network["wifi_connected"] and cycle_start >= next_internet_check:
                     result = check_internet()
                     if result["internet_available"]:
                         internet_failures = 0
@@ -869,9 +881,13 @@ def main() -> int:
                             component, "recovered", f"{component} normal ho gaya."
                         )
 
+                effective_network = dict(network)
+                effective_network["wifi_connected"] = (
+                    network["wifi_connected"] or wifi_failures < CONFIRM_CHECKS
+                )
                 other_issues = detect_issues(
                     {**system, "cpu_percent": 0, "ram_percent": 0},
-                    network,
+                    effective_network,
                     internet_state,
                 )
                 for component, message in other_issues.items():

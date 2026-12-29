@@ -900,7 +900,8 @@ class MonitorV53IntegrationTests(unittest.TestCase):
             Frame(wifi=True, internet=True),
         ]
         run = self._observe(frames)
-        self.assert_at(run, [(2, WIFI_OFFLINE), (4, WIFI_ONLINE)])
+        # P1-A: Wi-Fi alert ab 2nd consecutive disconnected sample par (cycle 3)
+        self.assert_at(run, [(3, WIFI_OFFLINE), (4, WIFI_ONLINE)])
         self.assertEqual(run.probes, [1, 4])
 
     def test_31_internet_alert_after_two_failures_and_recovery(self):
@@ -922,7 +923,7 @@ class MonitorV53IntegrationTests(unittest.TestCase):
     # ── Retry buffer, outbox overflow & notification behavior ─────────────
 
     def test_33_retry_buffer_preserves_fifo_timestamp_and_event_id_on_enqueue_failure(self):
-        frames = [Frame(wifi=False), Frame(wifi=True), Frame(wifi=True)]
+        frames = [Frame(wifi=False), Frame(wifi=False), Frame(wifi=True), Frame(wifi=True)]
         real_enq = monitor.enqueue_event_with_status
         calls = [0]
         seen_ids = []
@@ -935,30 +936,33 @@ class MonitorV53IntegrationTests(unittest.TestCase):
             return real_enq(event, **kwargs)
 
         run = self._observe(frames, extra_patches=[patch.object(monitor, "enqueue_event_with_status", side_effect=flaky_enq)])
-        self.assert_at(run, [(1, WIFI_OFFLINE), (2, WIFI_ONLINE)])
-        # Event ID and original timestamp for cycle 1 wifi/alert match on retry.
+        self.assert_at(run, [(2, WIFI_OFFLINE), (3, WIFI_ONLINE)])
+        # Event ID and original timestamp for cycle 2 wifi/alert match on retry.
         self.assertEqual(seen_ids[0][3], seen_ids[1][3])
         self.assertEqual(seen_ids[0][4], seen_ids[1][4])
         self.assertEqual(run.events[0][6], seen_ids[0][3])
         # Notification fired exactly once per transition despite enqueue retry.
-        self.assertEqual([n[0] for n in run.notices], [1, 2])
+        self.assertEqual([n[0] for n in run.notices], [2, 3])
 
     def test_34_retry_buffer_retains_event_when_outbox_hits_capacity(self):
         # Cycle 1 blocks system_events insert so wifi/alert stays in outbox (filling max_pending=1).
         # Cycle 2 detects wifi/recovered while outbox is full -> retained in retry_buffer.
         # Cycle 3 drains wifi/alert from the outbox; cycle 4 flushes & delivers wifi/recovered.
-        frames = [Frame(wifi=False), Frame(wifi=True), Frame(wifi=True), Frame(wifi=True)]
+        frames = [
+            Frame(wifi=False), Frame(wifi=False), Frame(wifi=True),
+            Frame(wifi=True), Frame(wifi=True),
+        ]
         run = self._observe(
             frames,
             max_pending=1,
-            fail_inserts=[(1, "system_events"), (2, "system_events")],
+            fail_inserts=[(2, "system_events")],
         )
         self.assertIn("CRITICAL: durable outbox full", run.log)
-        self.assert_at(run, [(1, WIFI_OFFLINE), (2, WIFI_ONLINE)])
+        self.assert_at(run, [(2, WIFI_OFFLINE), (3, WIFI_ONLINE)])
         self.assertEqual(len(run.outbox), 0)
 
     def test_35_outbox_full_rejection_and_retry_buffer_overflow_reported_honestly(self):
-        frames = [Frame(wifi=False), Frame(wifi=True), Frame(wifi=False)]
+        frames = [Frame(wifi=False), Frame(wifi=False), Frame(wifi=True), Frame(wifi=True), Frame(wifi=False), Frame(wifi=False)]
         real_enq = monitor.enqueue_event_with_status
         calls = [0]
 
@@ -980,8 +984,8 @@ class MonitorV53IntegrationTests(unittest.TestCase):
         self.assertIn("retry buffer overflow loss(es)", run.log)
 
     def test_36_delivery_failure_retains_event_durably_across_restart(self):
-        frames1 = [Frame(wifi=False)]
-        run1 = self._observe(frames1, fail_inserts=[(1, "system_events")])
+        frames1 = [Frame(wifi=False), Frame(wifi=False)]
+        run1 = self._observe(frames1, fail_inserts=[(2, "system_events")])
         self.assertEqual(run1.events, [])
         self.assertEqual(len(run1.outbox), 1)
         self.assertIn("1 durable pending event(s) retained in outbox", run1.log)
@@ -996,19 +1000,19 @@ class MonitorV53IntegrationTests(unittest.TestCase):
 
     def test_37_notification_failure_does_not_block_storage_or_duplicate(self):
         run = self._observe(
-            [Frame(wifi=False), Frame(wifi=True)],
-            fail_notice_cycles=(1,),
+            [Frame(wifi=False), Frame(wifi=False), Frame(wifi=True)],
+            fail_notice_cycles=(2,),
         )
-        self.assert_at(run, [(1, WIFI_OFFLINE), (2, WIFI_ONLINE)])
-        self.assertEqual([n[0] for n in run.notices], [2])
+        self.assert_at(run, [(2, WIFI_OFFLINE), (3, WIFI_ONLINE)])
+        self.assertEqual([n[0] for n in run.notices], [3])
         self.assertIn("Notification error: RuntimeError", run.log)
 
     def test_38_notification_deduplication_bound_evicts_oldest(self):
         # Set MAX_NOTIFIED_EVENT_IDS=2 and trigger 3 distinct transitions.
-        frames = [Frame(wifi=False), Frame(wifi=True), Frame(wifi=False)]
+        frames = [Frame(wifi=False), Frame(wifi=False), Frame(wifi=True), Frame(wifi=True), Frame(wifi=False), Frame(wifi=False)]
         run = self._observe(frames, max_notified_ids=2)
-        self.assertEqual([n[0] for n in run.notices], [1, 2, 3])
-        self.assert_at(run, [(1, WIFI_OFFLINE), (2, WIFI_ONLINE), (3, WIFI_OFFLINE)])
+        self.assertEqual([n[0] for n in run.notices], [2, 3, 6])
+        self.assert_at(run, [(2, WIFI_OFFLINE), (3, WIFI_ONLINE), (6, WIFI_OFFLINE)])
 
     # ── Startup recovery & fail-safe abort ────────────────────────────────
 
