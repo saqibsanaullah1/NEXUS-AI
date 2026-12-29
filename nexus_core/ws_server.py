@@ -19,6 +19,7 @@ taake logic ek hi jagah rahe.
 import base64
 import glob
 import hashlib
+import hmac
 import json
 import os
 import socket
@@ -50,15 +51,7 @@ def _read_text(path):
 
 
 def battery_info():
-    """Linux power_supply se battery status; Windows/Termux ke liye psutil fallback."""
-    try:
-        import psutil
-        b = psutil.sensors_battery()
-        if b:
-            status = "Charging" if b.power_plugged else "Discharging"
-            return (status, b.percent)
-    except Exception:
-        pass
+    """Linux power_supply se battery status; Windows ke liye psutil fallback."""
     ac_online = None
     battery = None
     for base in sorted(glob.glob("/sys/class/power_supply/*")):
@@ -76,7 +69,15 @@ def battery_info():
                 capacity = None
             battery = (status, capacity)
     if battery is None:
-        return None
+        try:
+            import psutil
+            b = psutil.sensors_battery()
+        except Exception:
+            b = None
+        if b is None:
+            return None
+        ac_online = b.power_plugged
+        battery = ("Charging" if b.power_plugged else "Discharging", b.percent)
     status, capacity = battery
     plugged = ac_online
     if plugged is None and status in ("Charging", "Not charging", "Full"):
@@ -305,7 +306,7 @@ def handshake(conn):
     if not token and "token=" in path:
         token = path.split("token=", 1)[1].split("&")[0]
 
-    if not TOKEN or token != TOKEN:
+    if not TOKEN or not hmac.compare_digest(token.encode(), TOKEN.encode()):
         conn.sendall(b"HTTP/1.1 401 Unauthorized\r\nContent-Length: 12\r\n\r\nUnauthorized")
         return False
 
@@ -396,8 +397,8 @@ def handle_client(conn, addr):
 
 
 def main():
-    if not TOKEN:
-        print("NEXUS_MOBILE_TOKEN set nahi hai. Pehle ~/.config/nexus.env source karo.", flush=True)
+    if len(TOKEN) < 16:
+        print("NEXUS_MOBILE_TOKEN set nahi ya 16 harf se chhota hai. Pehle ~/.config/nexus.env source karo.", flush=True)
         raise SystemExit(1)
     server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)

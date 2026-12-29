@@ -33,7 +33,7 @@ def _windows_network_status():
         for line in data.splitlines():
             l = line.strip()
             if l.startswith("State") and ":" in l:
-                wifi_connected = "connected" in l.split(":", 1)[1].strip().lower()
+                wifi_connected = l.split(":", 1)[1].strip().lower() == "connected"
             if l.startswith("SSID") and "BSSID" not in l and ":" in l:
                 network_name = l.split(":", 1)[1].strip()
     return {
@@ -53,12 +53,16 @@ def _termux_network_status():
     if out:
         try:
             data = json.loads(out)
+            connected = data.get("supplicant_state") == "COMPLETED"
+            ssid = data.get("ssid")
+            if not connected or ssid == "<unknown ssid>":
+                ssid = None
             return {
                 "timestamp": datetime.now().isoformat(timespec="seconds"),
-                "wifi_enabled": data.get("supplicant_state") == "COMPLETED",
+                "wifi_enabled": True if connected else None,
                 "wifi_devices": [],
-                "wifi_connected": bool(data.get("ssid")),
-                "network_name": data.get("ssid"),
+                "wifi_connected": connected,
+                "network_name": ssid,
                 "default_route_available": True,
                 "internet_status": "not_tested",
             }

@@ -190,6 +190,8 @@ def handle_command(text):
     if t == "internet":
         if not isinstance(net_status, dict):
             return f"Internet: {net_status}"
+        if "internet_available" not in net_status:
+            return "Internet: abhi check ho raha hai, dobara poochein."
         avail = net_status.get("internet_available")
         dns = net_status.get("dns_working")
         https = net_status.get("https_working")
@@ -304,7 +306,7 @@ class Handler(BaseHTTPRequestHandler):
             return
 
         given = self.headers.get("Authorization", "")
-        if not hmac.compare_digest(given, "Bearer " + TOKEN):
+        if not hmac.compare_digest(given.encode(), ("Bearer " + TOKEN).encode()):
             self._send(401, '{"error":"unauthorized"}', "application/json")
             return
 
@@ -319,7 +321,7 @@ class Handler(BaseHTTPRequestHandler):
             self._send(404, '{"error":"not found"}', "application/json")
             return
         given = self.headers.get("Authorization", "")
-        if not hmac.compare_digest(given, "Bearer " + TOKEN):
+        if not hmac.compare_digest(given.encode(), ("Bearer " + TOKEN).encode()):
             self._send(401, '{"error":"unauthorized"}', "application/json")
             return
         length = min(int(self.headers.get("Content-Length", 0)), 10000)

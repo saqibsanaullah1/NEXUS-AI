@@ -40,7 +40,7 @@ if ! git rev-parse "$TAG" >/dev/null 2>&1; then
 fi
 
 # Checkout only code folders (avoid re-adding .bak files from old tags)
-git checkout "$TAG" -- nexus_core/ tests/ requirements_v5_2.lock.txt requirements_v5_3.lock.txt 2>/dev/null || true
+git checkout "$TAG" -- nexus_core/ tests/
 
 echo "✅ Code rolled back to $TAG"
 echo "🎯 Active venv: $(which python)"
