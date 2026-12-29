@@ -1002,12 +1002,15 @@ class MonitorV53IntegrationTests(unittest.TestCase):
         self.assertIn("1 durable pending event(s) retained in outbox", run1.log)
 
         # Restart against the same DB file recovers the pending durable event.
+        # P1-C: monitor_state persists active alerts -> restart sees WiFi connected
+        # (Frame default wifi=True) and emits downtime recovery event.
         run2 = self._observe([Frame(wifi=True)], db_name=run1.db_path.name)
         self.assertEqual(len(run2.outbox), 0)
-        self.assertEqual(run2.pairs(), [WIFI_OFFLINE])
+        self.assertEqual(run2.pairs(), [WIFI_OFFLINE, WIFI_ONLINE])
         self.assertEqual(run2.events[0][6], run1.outbox[0][1])
         self.assertEqual(run2.events[0][1], run1.outbox[0][2])
         self.assertIn("Startup recovery complete: delivered 1 pending event(s).", run2.log)
+        self.assertIn("State restore: 1 active alert(s) loaded from DB: wifi", run2.log)
 
     def test_37_notification_failure_does_not_block_storage_or_duplicate(self):
         run = self._observe(

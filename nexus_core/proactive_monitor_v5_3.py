@@ -44,7 +44,14 @@ from typing import Any
 from nexus_core import event_store, history_store
 from nexus_core.alert_policy import AlertPolicy
 from nexus_core.event_store import initialize_events
-from nexus_core.history_store import initialize, save_reading, cleanup_old_readings
+from nexus_core.history_store import (
+    initialize,
+    save_reading,
+    cleanup_old_readings,
+    set_active_alert,
+    clear_active_alert,
+    load_active_alerts,
+)
 from nexus_core.internet_monitor import check_internet
 from nexus_core.network_monitor import get_network_status
 from nexus_core.notifications import send_notification
@@ -701,6 +708,21 @@ def main() -> int:
         return 1
 
     active: dict[str, str] = {}
+    # P1-C: restore active alerts from DB (survives restart)
+    try:
+        restored = load_active_alerts()
+        active.update(restored)
+        if restored:
+            print(
+                f"[{now()}] State restore: {len(restored)} active alert(s) loaded from DB: "
+                f"{', '.join(sorted(restored.keys()))}",
+                flush=True,
+            )
+    except Exception as exc:
+        print(
+            f"[{now()}] State restore error: {type(exc).__name__} {exc}",
+            flush=True,
+        )
     retry_buffer: deque[PendingEvent] = deque()
     retry_overflow_count = 0
     outbox_overflow_count = 0
@@ -882,10 +904,24 @@ def main() -> int:
                         notice = message + ("\n" + details if details else "")
                         print(f"[{now()}] ALERT: {notice}", flush=True)
                         active[component] = message
+                        try:
+                            set_active_alert(component, message)
+                        except Exception as exc:
+                            print(
+                                f"[{now()}] State persist error: {type(exc).__name__}",
+                                flush=True,
+                            )
                         record_transition(component, "alert", message, details or None)
                     elif event_type == "recovered":
                         print(f"[{now()}] RECOVERED: {component}", flush=True)
                         active.pop(component, None)
+                        try:
+                            clear_active_alert(component)
+                        except Exception as exc:
+                            print(
+                                f"[{now()}] State clear error: {type(exc).__name__}",
+                                flush=True,
+                            )
                         record_transition(
                             component, "recovered", f"{component} normal ho gaya."
                         )
@@ -902,6 +938,13 @@ def main() -> int:
                 for component, message in other_issues.items():
                     if component not in active:
                         active[component] = message
+                        try:
+                            set_active_alert(component, message)
+                        except Exception as exc:
+                            print(
+                                f"[{now()}] State persist error: {type(exc).__name__}",
+                                flush=True,
+                            )
                         record_transition(component, "alert", message)
 
                 for component in ("storage", "wifi", "internet"):
@@ -909,6 +952,13 @@ def main() -> int:
                         if component == "internet" and internet_state != "available":
                             continue
                         active.pop(component, None)
+                        try:
+                            clear_active_alert(component)
+                        except Exception as exc:
+                            print(
+                                f"[{now()}] State clear error: {type(exc).__name__}",
+                                flush=True,
+                            )
                         record_transition(
                             component, "recovered", f"{component} normal ho gaya."
                         )

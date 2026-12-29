@@ -61,5 +61,37 @@ class WifiHysteresisRegressions(unittest.TestCase):
         self.assertIn("wifi", issues)
 
 
+
+class MonitorStateP1CTests(unittest.TestCase):
+    """P1-C: active alert state persistence across restart."""
+
+    def test_state_persist_and_load(self):
+        import tempfile
+        from unittest import mock
+        from nexus_core import history_store
+        with tempfile.TemporaryDirectory() as td:
+            db_path = Path(td) / "test.db"
+            with mock.patch.object(history_store, "DB_PATH", db_path):
+                history_store.initialize()
+                history_store.set_active_alert("cpu", "CPU high")
+                history_store.set_active_alert("wifi", "WiFi down")
+                loaded = history_store.load_active_alerts()
+                self.assertEqual(loaded, {"cpu": "CPU high", "wifi": "WiFi down"})
+                history_store.clear_active_alert("cpu")
+                loaded2 = history_store.load_active_alerts()
+                self.assertEqual(loaded2, {"wifi": "WiFi down"})
+
+    def test_clear_nonexistent_component_is_noop(self):
+        import tempfile
+        from unittest import mock
+        from nexus_core import history_store
+        with tempfile.TemporaryDirectory() as td:
+            db_path = Path(td) / "test.db"
+            with mock.patch.object(history_store, "DB_PATH", db_path):
+                history_store.initialize()
+                history_store.clear_active_alert("nonexistent")
+                self.assertEqual(history_store.load_active_alerts(), {})
+
+
 if __name__ == "__main__":
     unittest.main()

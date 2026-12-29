@@ -49,6 +49,15 @@ def initialize():
             CREATE INDEX IF NOT EXISTS idx_system_readings_timestamp
             ON system_readings(timestamp)
         """)
+        # P1-C: monitor_state table for active alert persistence across restarts.
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS monitor_state (
+                component TEXT PRIMARY KEY,
+                active_alert INTEGER NOT NULL DEFAULT 0,
+                alert_message TEXT,
+                alert_started_at TEXT
+            )
+        """)
 
 
 def save_reading(system, network, internet_state):
@@ -105,6 +114,44 @@ def cleanup_old_readings(days: int = READINGS_RETENTION_DAYS) -> int:
         )
         deleted = cur.rowcount or 0
     return deleted
+
+
+def set_active_alert(component: str, message: str) -> None:
+    """Persist an active alert for `component` (P1-C)."""
+    now = datetime.now().isoformat(timespec="seconds")
+    with connect() as db:
+        db.execute(
+            """
+            INSERT INTO monitor_state (component, active_alert, alert_message, alert_started_at)
+            VALUES (?, 1, ?, ?)
+            ON CONFLICT(component) DO UPDATE SET
+                active_alert = 1,
+                alert_message = excluded.alert_message,
+                alert_started_at = COALESCE(monitor_state.alert_started_at, excluded.alert_started_at)
+            """,
+            (component, message, now),
+        )
+
+
+def clear_active_alert(component: str) -> None:
+    """Clear an active alert for `component` (P1-C)."""
+    with connect() as db:
+        db.execute(
+            "UPDATE monitor_state SET active_alert = 0, alert_message = NULL WHERE component = ?",
+            (component,),
+        )
+
+
+def load_active_alerts() -> dict[str, str]:
+    """Load all active alerts from DB for startup restoration (P1-C).
+
+    Returns dict of {component: message} for rows with active_alert=1.
+    """
+    with connect() as db:
+        rows = db.execute(
+            "SELECT component, alert_message FROM monitor_state WHERE active_alert = 1"
+        ).fetchall()
+    return {comp: (msg or "") for comp, msg in rows}
 
 
 def count_readings():
