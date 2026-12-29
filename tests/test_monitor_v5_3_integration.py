@@ -508,8 +508,19 @@ class MonitorV53IntegrationTests(unittest.TestCase):
             sql for _, sql in run.sql_log if re.search(r"\bPRAGMA\b", sql, re.IGNORECASE)
         ]
         self.assertTrue(pragma_statements)
+        # P1-D: allowed PRAGMAs for WAL + concurrency setup (v5.3.1)
+        allowed = (
+            r"^PRAGMA\s+table_info\(",
+            r"^PRAGMA\s+journal_mode=WAL$",
+            r"^PRAGMA\s+synchronous=NORMAL$",
+            r"^PRAGMA\s+busy_timeout=5000$",
+        )
         for stmt in pragma_statements:
-            self.assertRegex(stmt.strip(), r"^PRAGMA\s+table_info\(")
+            s = stmt.strip()
+            self.assertTrue(
+                any(re.match(pat, s) for pat in allowed),
+                f"Unexpected PRAGMA: {s}",
+            )
 
     def test_03_startup_banner_contains_identity(self):
         run = self._observe([Frame()])

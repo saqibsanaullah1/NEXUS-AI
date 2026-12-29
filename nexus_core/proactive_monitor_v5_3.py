@@ -44,7 +44,7 @@ from typing import Any
 from nexus_core import event_store, history_store
 from nexus_core.alert_policy import AlertPolicy
 from nexus_core.event_store import initialize_events
-from nexus_core.history_store import initialize, save_reading
+from nexus_core.history_store import initialize, save_reading, cleanup_old_readings
 from nexus_core.internet_monitor import check_internet
 from nexus_core.network_monitor import get_network_status
 from nexus_core.notifications import send_notification
@@ -657,8 +657,17 @@ def investigate(component: str) -> str:
 
 
 def _startup_initialize() -> None:
+    def _cleanup():
+        try:
+            deleted = cleanup_old_readings(days=30)
+            if deleted:
+                print(f"[{now()}] Cleanup: deleted {deleted} old reading(s)", flush=True)
+        except Exception as exc:
+            print(f"[{now()}] Cleanup skipped: {type(exc).__name__}", flush=True)
+
     for step_name, action in (
         ("initialize()", initialize),
+        ("cleanup_old_readings(30)", _cleanup),
         ("initialize_events()", initialize_events),
         ("initialize_outbox()", initialize_outbox),
         ("recover_pending_events()", recover_pending_events),
