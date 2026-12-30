@@ -1,8 +1,8 @@
 # NEXUS-AI — Local-First Proactive Monitoring System
 
-**Version:** 5.3.1 (Audit Fixes + P1 Reliability)
+**Version:** 5.3.3 (Audit Fixes + P1 Reliability + GPT P0 Fixes)
 **Code Identity:** NEXUS-PM-5.3.0-DURABLE-SQLITE-OUTBOX
-**Release Tags:** v5.3.1, nexus-pm-v5.3.0, v5.2-stable
+**Release Tags:** v5.3.3, v5.3.2, v5.3.1, nexus-pm-v5.3.0, v5.2-stable
 
 ---
 
@@ -105,7 +105,9 @@ NEXUS-AI is an **offline-first, local Wi-Fi based system monitoring tool**. It m
 |-----|---------|------|----------|--------|
 | v5.2-stable | 5.2.0 | 2026-12-27 | Basic monitoring + mobile UI | Stable (baseline) |
 | nexus-pm-v5.3.0 | 5.3.0 | 2026-12-27 | + Durable SQLite outbox | Stable |
-| v5.3.1 | 5.3.1 | 2026-12-30 | + Audit fixes + P1-A/B/C/D/F | Current |
+| v5.3.1 | 5.3.1 | 2026-12-30 | + Audit fixes + P1-A/B/C/D/F | Stable |
+| v5.3.2 | 5.3.2 | 2026-12-30 | + Claude P0 fixes (ping loop, policy state, termux wifi) | Stable |
+| v5.3.3 | 5.3.3 | 2026-12-30 | + GPT P0 fixes (HTTP validation, WS handshake, state fail-safe, atomic) | **Current** |
 
 ### Version Switching
 

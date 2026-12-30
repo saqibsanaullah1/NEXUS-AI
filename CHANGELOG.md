@@ -4,6 +4,38 @@ All notable changes to this project are documented in this file.
 
 ---
 
+## [5.3.3] — 2026-12-30 — `v5.3.3`
+
+### Fixed (GPT P0 Audit)
+- **GPT S-01**: HTTP Content-Length validation (negative, invalid, >10KB → 400/413)
+- **GPT S-02**: WebSocket handshake validation (Sec-WebSocket-Version, Key format, Connection, Path)
+- **GPT R-03**: State restoration fail-safe (abort startup if `load_active_alerts` fails)
+- **GPT R-02**: Atomic state + event (`set_active_alert_and_enqueue` in ONE transaction)
+- Unified `OutboxFullError` class (imported from history_store)
+- 77/77 tests pass
+
+### Added
+- `set_active_alert_and_enqueue()` in `history_store.py` — atomic transaction
+- HTTP 413 for oversized requests, 400 for invalid/negative Content-Length
+- WS handshake strict validation (version 13, key format, path `/ws`)
+
+---
+
+## [5.3.2] — 2026-12-30 — `v5.3.2`
+
+### Fixed (Claude P0 Audit)
+- **P0-1**: Ping loop busy-spin fix (`alive.wait(30)` → `stop.wait(30)`)
+- **P0-2**: AlertPolicy state restore on startup (`cpu_policy.active`, `ram_policy.active`)
+- **P0-3**: Termux `wifi_present` key (distinguishes disconnected vs absent)
+- `rollback.sh`: add `v5.3.1` tag support
+- 77/77 tests pass
+
+### Added
+- `wifi_present` key in `network_monitor.py` (False = Ethernet-only, None = unknown, True = present)
+- `TermuxWifiAlert` test class
+
+---
+
 ## [5.3.1] — 2026-12-30 — `v5.3.1`
 
 **Code Identity:** `NEXUS-PM-5.3.0-DURABLE-SQLITE-OUTBOX` (no version bump in core identity)
