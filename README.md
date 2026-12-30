@@ -1,12 +1,11 @@
 # NEXUS-AI — Local-First Proactive Monitoring System
 
-**Version:** 5.3.3 (Audit Fixes + P1 Reliability + GPT P0 Fixes)
-**Code Identity:** NEXUS-PM-5.3.0-DURABLE-SQLITE-OUTBOX
-**Release Tags:** v5.3.3, v5.3.2, v5.3.1, nexus-pm-v5.3.0, v5.2-stable
+**Version:** 5.3.5
+**Release Tags:** v5.3.5, v5.3.4, v5.3.3, v5.3.2, v5.3.1, nexus-pm-v5.3.0, v5.2-stable
 
 ---
 
-## Kya Hai Yeh?
+## What Is This?
 
 NEXUS-AI is an **offline-first, local Wi-Fi based system monitoring tool**. It monitors laptop/PC health (CPU, RAM, Disk, Battery, Wi-Fi, Internet) and shows it on a **native Android app** over real-time WebSocket — without cloud, without internet.
 
@@ -67,15 +66,44 @@ NEXUS-AI is an **offline-first, local Wi-Fi based system monitoring tool**. It m
     git clone https://github.com/saqibsanaullah1/NEXUS-AI.git
     cd NEXUS-AI
 
-    python3 -m venv venv
-    source venv/bin/activate   # Linux/macOS
-    # .\venv\Scripts\activate  # Windows
+    python3 -m venv venv_v5_3_prod
+    source venv_v5_3_prod/bin/activate   # Linux/macOS
+    # .\venv_v5_3_prod\Scripts\activate  # Windows
 
     pip install -r requirements_v5_3.lock.txt
 
     # Test
     python -m unittest discover -s tests -v
-    # Expected: 76/76 tests pass
+    # Expected: 79/79 tests pass
+
+---
+
+## Deployment (Systemd)
+
+Install systemd units:
+
+    mkdir -p ~/.config/systemd/user/
+    cp systemd/*.service ~/.config/systemd/user/
+    systemctl --user daemon-reload
+    systemctl --user enable nexus-monitor.service nexus-dashboard.service nexus-ws.service
+    systemctl --user start nexus-monitor.service nexus-dashboard.service nexus-ws.service
+
+Token setup (required for dashboard + WS):
+
+    echo "NEXUS_MOBILE_TOKEN=$(openssl rand -hex 32)" > ~/.config/nexus.env
+    echo "NEXUS_WS_HOST=<YOUR-LAPTOP-IP>" >> ~/.config/nexus.env
+    chmod 600 ~/.config/nexus.env
+    systemctl --user restart nexus-dashboard.service nexus-ws.service
+
+Verify:
+
+    systemctl --user status nexus-monitor.service nexus-dashboard.service nexus-ws.service
+
+Note: Linux path `~/.local/share/nexus-ai/history.db` — 30 days retention.
+
+---
+
+## Run
 
 ### Run (Linux/XUbuntu)
 
@@ -105,17 +133,19 @@ NEXUS-AI is an **offline-first, local Wi-Fi based system monitoring tool**. It m
 |-----|---------|------|----------|--------|
 | v5.2-stable | 5.2.0 | 2026-12-27 | Basic monitoring + mobile UI | Stable (baseline) |
 | nexus-pm-v5.3.0 | 5.3.0 | 2026-12-27 | + Durable SQLite outbox | Stable |
-| v5.3.1 | 5.3.1 | 2026-12-30 | + Audit fixes + P1-A/B/C/D/F | Stable |
-| v5.3.2 | 5.3.2 | 2026-12-30 | + Claude P0 fixes (ping loop, policy state, termux wifi) | Stable |
-| v5.3.3 | 5.3.3 | 2026-12-30 | + GPT P0 fixes (HTTP validation, WS handshake, state fail-safe, atomic) | **Current** |
+| v5.3.1 | 5.3.1 | 2026-12-30 | + Reliability fixes (Wi-Fi hysteresis, DB retention, state persist) | Stable |
+| v5.3.2 | 5.3.2 | 2026-12-30 | + Ping loop fix, policy state restore, Termux wifi_present | Stable |
+| v5.3.3 | 5.3.3 | 2026-12-30 | + HTTP validation, WS handshake, state fail-safe, atomic state+event | Stable |
+| v5.3.4 | 5.3.4 | 2026-12-30 | + Duplicate-state ordering, systemd units, header-only auth | Stable |
+| v5.3.5 | 5.3.5 | 2026-12-30 | + Pong match, bounded workers, frame validation, Windows/Termux wifi_present | **Current** |
 
 ### Version Switching
 
-    # v5.2 par wapas
+    # Back to v5.2
     bash rollback.sh v5.2-stable
     source venv_v5_2/bin/activate
 
-    # v5.3.1 par wapas
+    # Back to v5.3.1
     bash rollback.sh v5.3.1
     source venv_v5_3_prod/bin/activate
 
@@ -123,7 +153,7 @@ NEXUS-AI is an **offline-first, local Wi-Fi based system monitoring tool**. It m
 
 ## Testing
 
-    # All tests (76 total: 20 v5.2 + 46 v5.3 + 10 platform regressions)
+    # All tests (79 total: 20 v5.2 + 46 v5.3 + 13 platform regressions)
     python -m unittest discover -s tests -v
 
     # Specific suites
@@ -134,22 +164,45 @@ NEXUS-AI is an **offline-first, local Wi-Fi based system monitoring tool**. It m
 
 ## Reliability Guarantees
 
-### v5.3.0 (Durable Outbox)
+### Durable Outbox
 
-1. **Durable Outbox**: Pending events SQLite event_outbox table mein persist
-2. **Atomic Delivery**: BEGIN IMMEDIATE transaction mein insert + delete
-3. **FIFO Ordering**: Events original detection timestamp ke saath deliver
-4. **Idempotency**: Duplicate event_id skip (unique index)
-5. **Fail-Safe Startup**: Initialization/migration/recovery fail ho to loop start nahi hota
+1. **Durable Outbox**: Pending events persisted in SQLite `event_outbox`
+2. **Atomic Delivery**: Insert + delete in one `BEGIN IMMEDIATE` transaction
+3. **FIFO Ordering**: Events delivered with original detection timestamp
+4. **Idempotency**: Duplicate `event_id` skipped (unique index)
+5. **Fail-Safe Startup**: If initialization, migration, or recovery fails, the loop does not start
 
-### v5.3.1 (Audit Fixes + P1 Reliability)
+### State & Alerts
 
-- **P0 audit fixes**: battery_info() dict return, Windows/Termux Wi-Fi parsing, rollback.sh fix
-- **P1-A**: Wi-Fi alert 2 consecutive disconnected checks (30s)
-- **P1-B**: Ethernet-only PCs suppress Wi-Fi alerts
-- **P1-C**: Active alert state DB mein persist (monitor_state table)
-- **P1-D**: DB retention 30 days + WAL mode + timestamp index + auto_vacuum
-- **P1-F**: WebSocket ping/pong (30s), 64KB frame cap, max 5 clients
+- **Active state persistence**: Active alerts stored in `monitor_state` and restored on restart
+- **Downtime recovery**: If a condition recovered while the monitor was down, recovery is emitted on restart
+- **Atomic state + event**: State update and outbox insert happen in one transaction; duplicate events do not change state
+- **Wi-Fi hysteresis**: 2 consecutive disconnected checks before alert (30s); recovery is immediate
+- **Ethernet-only suppress**: No Wi-Fi alert when hardware is absent
+- **Termux / Windows**: `wifi_present` reported by platform adapters
+- **Sustained policy**: CPU/RAM alert after 3 consecutive high checks; recovery after 2 low checks
+
+### Database
+
+- **Retention**: 30 days, cleaned on startup
+- **WAL mode** with `synchronous=NORMAL` and `busy_timeout=5000`
+- **Timestamp index** for retention deletes
+- **Auto-vacuum incremental** (one-time migration)
+
+### WebSocket
+
+- **Ping/pong**: Server pings every 30s; expects matching `nexus-ping` pong within 15s
+- **Frame cap**: 64KB per frame and cumulative message size
+- **Frame validation**: Client frames must be masked; reserved bits rejected; control-frame rules enforced
+- **Connection limit**: Max 5 concurrent clients
+- **Command workers**: Bounded thread pool (4 workers, 32 queue); queue-full returns an error
+- **Auth**: `Authorization: Bearer` header only (no query-string token)
+
+### HTTP
+
+- **Auth**: Bearer token required
+- **Content-Length validation**: Negative, invalid, or >10KB rejected (400/413)
+- **JSON validation**: Must be a JSON object with a string `text` field
 
 ---
 
@@ -158,7 +211,7 @@ NEXUS-AI is an **offline-first, local Wi-Fi based system monitoring tool**. It m
     NEXUS-AI/
       nexus_core/
         proactive_monitor_v5_2.py       # v5.2 baseline (frozen)
-        proactive_monitor_v5_3.py       # v5.3.1 current
+        proactive_monitor_v5_3.py       # v5.3.5 current
         system_monitor.py               # CPU/RAM/Disk/Battery
         network_monitor.py              # Wi-Fi (nmcli/netsh/termux)
         internet_monitor.py             # DNS+HTTPS check
@@ -172,7 +225,7 @@ NEXUS-AI is an **offline-first, local Wi-Fi based system monitoring tool**. It m
       tests/
         test_monitor_v5_2_integration.py      # 20 baseline tests
         test_monitor_v5_3_integration.py      # 46 v5.3 outbox tests
-        test_platform_regressions.py          # 10 cross-platform + P1 tests
+        test_platform_regressions.py          # 13 cross-platform + P1/P2 tests
       requirements_v5_2.lock.txt
       requirements_v5_3.lock.txt
       rollback.sh
@@ -203,28 +256,3 @@ MIT — see [LICENSE](LICENSE) file.
 ## Author
 **Saqib Sana Ullah**
 - GitHub: @saqibsanaullah1
-
----
-
-## Deployment (Systemd)
-
-Install systemd units:
-
-    mkdir -p ~/.config/systemd/user/
-    cp systemd/*.service ~/.config/systemd/user/
-    systemctl --user daemon-reload
-    systemctl --user enable nexus-monitor.service nexus-dashboard.service nexus-ws.service
-    systemctl --user start nexus-monitor.service nexus-dashboard.service nexus-ws.service
-
-Token setup (required for dashboard + WS):
-
-    echo "NEXUS_MOBILE_TOKEN=$(openssl rand -hex 32)" > ~/.config/nexus.env
-    echo "NEXUS_WS_HOST=<YOUR-LAPTOP-IP>" >> ~/.config/nexus.env
-    chmod 600 ~/.config/nexus.env
-    systemctl --user restart nexus-dashboard.service nexus-ws.service
-
-Verify:
-
-    systemctl --user status nexus-monitor.service nexus-dashboard.service nexus-ws.service
-
-Note: Linux path `~/.local/share/nexus-ai/history.db` — 30 days retention.
