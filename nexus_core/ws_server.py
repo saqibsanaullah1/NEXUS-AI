@@ -41,6 +41,8 @@ PONG_TIMEOUT = 15           # seconds to wait for pong before closing
 # GPT N-04: bounded command workers (no thread-per-command)
 MAX_COMMAND_WORKERS = 4
 MAX_COMMAND_QUEUE = 32
+MAX_COMMANDS_PER_CLIENT = 2
+_command_slots = threading.BoundedSemaphore(MAX_COMMAND_QUEUE)
 _command_pool = ThreadPoolExecutor(max_workers=MAX_COMMAND_WORKERS, thread_name_prefix="ws-cmd")
 TOKEN = os.environ.get("NEXUS_MOBILE_TOKEN", "")
 HTTP_BASE = os.environ.get("NEXUS_HTTP_BASE", "http://127.0.0.1:8765").rstrip("/")
@@ -323,7 +325,7 @@ def handshake(conn):
     if headers.get("upgrade", "").lower() != "websocket":
         conn.sendall(b"HTTP/1.1 426 Upgrade Required\r\nContent-Length: 9\r\n\r\nNEXUS WS\n")
         return False
-    if headers.get("connection", "").lower() != "upgrade":
+    if "upgrade" not in [t.strip() for t in headers.get("connection", "").lower().split(",")]:
         conn.sendall(b"HTTP/1.1 400 Bad Request\r\nContent-Length: 14\r\n\r\nBad connection")
         return False
     if headers.get("sec-websocket-version", "") != "13":
@@ -403,6 +405,7 @@ def handle_client(conn, addr):
     lock = threading.Lock()
     stop = threading.Event()
     pong_event = threading.Event()
+    client_slots = threading.BoundedSemaphore(MAX_COMMANDS_PER_CLIENT)
     try:
         conn.settimeout(10)
         # Poore handshake ki deadline, warna idle sockets slot rok lete hain.
@@ -460,14 +463,26 @@ def handle_client(conn, addr):
                     except Exception:
                         drop(conn)
 
-                try:
-                    _command_pool.submit(run_command)
-                except RuntimeError:
-                    # Queue full — send error to client
+                def busy():
                     try:
-                        send_json(conn, lock, {"type": "error", "error": "command queue full"})
+                        send_json(conn, lock, {"type": "reply", "reply": "Server busy hai, thori der baad try karein."})
                     except Exception:
-                        pass
+                        drop(conn)
+
+                # Ek client saare workers na rok sake, aur queue bounded rahe.
+                if not client_slots.acquire(blocking=False):
+                    busy()
+                    continue
+                if not _command_slots.acquire(blocking=False):
+                    client_slots.release()
+                    busy()
+                    continue
+
+                def done(_future, slots=client_slots):
+                    slots.release()
+                    _command_slots.release()
+
+                _command_pool.submit(run_command).add_done_callback(done)
     except Exception as exc:
         print(f"WS disconnect {addr}: {exc}", flush=True)
     finally:

@@ -157,5 +157,21 @@ class InternetStateRestoreTest(unittest.TestCase):
         self.assertIn('ram_policy.active = "memory" in active', src)
 
 
+class DashboardIconRegression(unittest.TestCase):
+    def test_icon_is_served(self):
+        import threading, urllib.request
+        from http.server import ThreadingHTTPServer
+        from nexus_core import mobile_server
+        srv = ThreadingHTTPServer(("127.0.0.1", 0), mobile_server.Handler)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        try:
+            url = f"http://127.0.0.1:{srv.server_address[1]}/icon-192.png"
+            with urllib.request.urlopen(url, timeout=5) as res:
+                self.assertEqual(res.read(4), b"\x89PNG")
+        finally:
+            srv.shutdown()
+            srv.server_close()
+
+
 if __name__ == "__main__":
     unittest.main()

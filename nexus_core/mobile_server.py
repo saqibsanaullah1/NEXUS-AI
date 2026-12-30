@@ -3,6 +3,7 @@ import json
 import os
 import threading
 import time
+from pathlib import Path
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from nexus_core.internet_monitor import check_internet
@@ -242,7 +243,6 @@ def handle_command(text):
                     conn.close()
             else:
                 import sqlite3
-                from pathlib import Path
                 rows = []
                 db_path = getattr(event_store, "DB_PATH", None)
                 if db_path:
