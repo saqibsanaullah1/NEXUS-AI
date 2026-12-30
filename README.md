@@ -1,191 +1,203 @@
 # NEXUS-AI — Local-First Proactive Monitoring System
 
 **Version:** 5.3.1 (Audit Fixes + P1 Reliability)
-**Code Identity:** `NEXUS-PM-5.3.0-DURABLE-SQLITE-OUTBOX`
-**Release Tags:** `v5.3.1`, `nexus-pm-v5.3.0`, `v5.2-stable`
+**Code Identity:** NEXUS-PM-5.3.0-DURABLE-SQLITE-OUTBOX
+**Release Tags:** v5.3.1, nexus-pm-v5.3.0, v5.2-stable
 
 ---
 
-## 📖 Kya Hai Yeh?
+## Kya Hai Yeh?
 
-NEXUS-AI ek **offline-first, local Wi-Fi based system monitoring tool** hai jo aapke laptop/PC ke health (CPU, RAM, Disk, Battery, Wi-Fi, Internet) ko monitor karta hai aur **native Android app** ke zariye real-time dashboard dikhata hai — bina cloud ke, bina internet ke.
+NEXUS-AI is an **offline-first, local Wi-Fi based system monitoring tool**. It monitors laptop/PC health (CPU, RAM, Disk, Battery, Wi-Fi, Internet) and shows it on a **native Android app** over real-time WebSocket — without cloud, without internet.
 
 ### Key Features
 
-- ✅ **Real-time monitoring**: CPU, RAM, Disk, Battery, Wi-Fi, Internet
-- ✅ **Sustained alert policy**: 3 consecutive high checks = alert, 2 recovery checks = recovery
-- ✅ **Durable SQLite Outbox**: Pending events crash-safe hain
-- ✅ **Active state persistence**: Restart ke baad duplicate alert nahi, downtime recovery automatic
-- ✅ **Wi-Fi hysteresis**: 2 consecutive disconnected checks (boot/restart false alert nahi)
-- ✅ **Ethernet-only suppress**: Wi-Fi hardware na hone par alert nahi
-- ✅ **DB retention**: 30 days + WAL mode + auto_vacuum
-- ✅ **WebSocket hardening**: Ping/pong heartbeat, 64KB frame cap, max 5 clients
-- ✅ **Cross-platform**: XUbuntu + Windows 11 + Termux (Android)
-- ✅ **Local Wi-Fi only**: Koi cloud dependency nahi, privacy-first
+- **Real-time monitoring**: CPU, RAM, Disk, Battery, Wi-Fi, Internet
+- **Sustained alert policy**: 3 consecutive high checks = alert, 2 recovery checks = recovery
+- **Durable SQLite Outbox**: Pending events survive crashes
+- **Active state persistence**: No duplicate alerts after restart; downtime recovery automatic
+- **Wi-Fi hysteresis**: 2 consecutive disconnected checks (no false alert during boot)
+- **Ethernet-only suppress**: No Wi-Fi alert if hardware absent
+- **DB retention**: 30 days + WAL mode + auto_vacuum
+- **WebSocket hardening**: Ping/pong heartbeat, 64KB frame cap, max 5 clients
+- **Cross-platform**: XUbuntu + Windows 11 + Termux (Android)
+- **Local Wi-Fi only**: No cloud dependency, privacy-first
 
 ---
 
-## 🏗️ Architecture
+## Architecture
 
-```text
-┌─────────────────────┐       WebSocket (Local Wi-Fi)       ┌──────────────────────┐
-│  Python Monitor     │ ───────────────────────────────────> │  Android App (UI)    │
-│  (Laptop/PC)        │                                      │  (Phone)             │
-│                     │                                      │                      │
-│  - proactive_monitor│                                      │  - Live gauges       │
-│  - SQLite outbox    │                                      │  - Performance graph │
-│  - Alert policy     │                                      │  - Alerts history    │
-│  - Notifications    │                                      │  - Commands (Chat)   │
-└─────────────────────┘                                      └──────────────────────┘
-         │
-         ▼
-┌─────────────────────┐
-│  SQLite DB          │
-│  ~/.local/share/    │
-│  nexus-ai/history.db│
-│                     │
-│  - system_readings  │
-│  - system_events    │
-│  - event_outbox     │
-│  - monitor_state    │
-└─────────────────────┘
-🔗 Related Repo
-Android UI: NexusApp — Native Android dashboard (Kotlin + Compose, v8.5.2)
+### Data Flow
 
-🚀 Setup
-Prerequisites
-Python 3.11+ (tested on 3.14.4)
+1. **Monitor** (Python, systemd) reads CPU/RAM/Disk/Battery/Wi-Fi/Internet every 15s
+2. **Outbox** (SQLite) stores pending events for crash-safe delivery
+3. **Event Store** (SQLite) persists all alerts/recoveries
+4. **Mobile Server** (HTTP, port 8765) serves `/api/status`, `/api/command`
+5. **WS Server** (WebSocket, port 8766) pushes real-time status + alerts
+6. **Android App** connects over local Wi-Fi, shows dashboard + alerts + chat
 
-Linux (Ubuntu/XUbuntu), Windows 11, or Termux (Android)
+### Components
 
-Android phone (same Wi-Fi network)
+- **Monitor**: `proactive_monitor_v5_3.py` — main loop (15s interval)
+- **Outbox**: `event_outbox` table — FIFO delivery (BEGIN IMMEDIATE transaction)
+- **State**: `monitor_state` table — active alerts survive restart
+- **History**: `system_readings` table — 30-day retention + WAL
+- **Events**: `system_events` table — all alerts/recoveries
+- **Mobile API**: `mobile_server.py` — HTTP API + chat commands
+- **WS API**: `ws_server.py` — WebSocket + ping/pong + frame cap
 
-Installation
-bash
-git clone https://github.com/saqibsanaullah1/NEXUS-AI.git
-cd NEXUS-AI
+---
 
-python3 -m venv venv
-source venv/bin/activate   # Linux/macOS
-# .\venv\Scripts\activate  # Windows
+## Related Repo
 
-pip install -r requirements_v5_3.lock.txt
+- **Android UI**: https://github.com/saqibsanaullah1/NexusApp (Kotlin + Compose, v8.5.2)
 
-# Test
-python -m unittest discover -s tests -v
-# Expected: 76/76 tests pass
-Run (Linux/XUbuntu)
-bash
-# Systemd services (production)
-systemctl --user start nexus-monitor.service
-systemctl --user start nexus-dashboard.service   # HTTP 8765
-systemctl --user start nexus-ws.service          # WebSocket 8766
-Run (Windows 11)
-powershell
-# Monitor only
-python -m nexus_core.proactive_monitor_v5_3
+---
 
-# Note: mobile_server/ws_server require separate terminals or NSSM service
-python -m nexus_core.mobile_server
-python -m nexus_core.ws_server
-Run (Termux/Android)
-bash
-pkg install termux-api
-python -m nexus_core.proactive_monitor_v5_3
-📦 Versions
-Tag	Version	Date	Features	Status
-v5.2-stable	5.2.0	2026-12-27	Basic monitoring + mobile UI	Stable (baseline)
-nexus-pm-v5.3.0	5.3.0	2026-12-27	+ Durable SQLite outbox	Stable
-v5.3.1	5.3.1	2026-12-30	+ Audit fixes + P1-A/B/C/D/F	Current
-Version Switching
-bash
-# v5.2 par wapas
-bash rollback.sh v5.2-stable
-source venv_v5_2/bin/activate
+## Setup
 
-# v5.3.1 par wapas
-bash rollback.sh v5.3.1
-source venv_v5_3_prod/bin/activate
-🧪 Testing
-bash
-# All tests (76 total: 20 v5.2 + 46 v5.3 + 10 platform regressions)
-python -m unittest discover -s tests -v
+### Prerequisites
 
-# Specific suites
-python -m unittest tests.test_monitor_v5_3_integration -v
-python -m unittest tests.test_platform_regressions -v
-🔒 Reliability Guarantees
-v5.3.0 (Durable Outbox)
-Durable Outbox: Pending events SQLite event_outbox table mein persist
+- Python 3.11+ (tested on 3.14.4)
+- Linux (Ubuntu/XUbuntu), Windows 11, or Termux (Android)
+- Android phone (same Wi-Fi network)
 
-Atomic Delivery: BEGIN IMMEDIATE transaction mein insert + delete
+### Installation
 
-FIFO Ordering: Events original detection timestamp ke saath deliver
+    git clone https://github.com/saqibsanaullah1/NEXUS-AI.git
+    cd NEXUS-AI
 
-Idempotency: Duplicate event_id skip (unique index)
+    python3 -m venv venv
+    source venv/bin/activate   # Linux/macOS
+    # .\venv\Scripts\activate  # Windows
 
-Fail-Safe Startup: Initialization/migration/recovery fail ho to loop start nahi hota
+    pip install -r requirements_v5_3.lock.txt
 
-v5.3.1 (Audit Fixes + P1 Reliability)
-P0 audit fixes: battery_info() dict return, Windows/Termux Wi-Fi parsing, rollback.sh fix
+    # Test
+    python -m unittest discover -s tests -v
+    # Expected: 76/76 tests pass
 
-P1-A: Wi-Fi alert 2 consecutive disconnected checks (30s) — boot/restart false alert band
+### Run (Linux/XUbuntu)
 
-P1-B: Ethernet-only PCs suppress Wi-Fi alerts (no WiFi devices = no alert)
+    systemctl --user start nexus-monitor.service
+    systemctl --user start nexus-dashboard.service   # HTTP 8765
+    systemctl --user start nexus-ws.service          # WebSocket 8766
 
-P1-C: Active alert state DB mein persist (monitor_state table) — restart ke baad downtime recovery
+### Run (Windows 11)
 
-P1-D: DB retention 30 days + WAL mode + timestamp index + auto_vacuum
+    # Monitor only
+    python -m nexus_core.proactive_monitor_v5_3
 
-P1-F: WebSocket ping/pong (30s), 64KB frame cap, max 5 clients
+    # Note: mobile_server/ws_server require separate terminals or NSSM service
+    python -m nexus_core.mobile_server
+    python -m nexus_core.ws_server
 
-📁 Project Structure
-text
-NEXUS-AI/
-├── nexus_core/
-│   ├── proactive_monitor_v5_2.py       # v5.2 baseline (frozen)
-│   ├── proactive_monitor_v5_3.py       # v5.3.1 current (durable outbox + P1)
-│   ├── system_monitor.py               # CPU/RAM/Disk/Battery (cross-platform)
-│   ├── network_monitor.py              # Wi-Fi (nmcli/netsh/termux)
-│   ├── internet_monitor.py             # DNS+HTTPS check
-│   ├── process_analyzer.py             # Top CPU/RAM processes
-│   ├── notifications.py                # Desktop/Windows/Termux toast
-│   ├── alert_policy.py                 # Sustained high/recovery state machine
-│   ├── history_store.py                # SQLite readings + monitor_state + retention
-│   ├── event_store.py                  # SQLite events
-│   ├── mobile_server.py                # HTTP API (port 8765) + commands
-│   └── ws_server.py                    # WebSocket server (port 8766) + hardening
-├── tests/
-│   ├── test_monitor_v5_2_integration.py      # 20 baseline tests
-│   ├── test_monitor_v5_3_integration.py      # 46 v5.3 outbox tests
-│   └── test_platform_regressions.py          # 10 cross-platform + P1 tests
-├── requirements_v5_2.lock.txt
-├── requirements_v5_3.lock.txt
-├── rollback.sh
-├── CHANGELOG.md
-└── README.md
-🛠️ Configuration
-python
-CHECK_INTERVAL = 15          # seconds (system check)
-INTERNET_INTERVAL = 120      # seconds (internet check)
-CONFIRM_CHECKS = 2           # internet failure confirmations
-MAX_PENDING_EVENTS = 1024    # outbox capacity
+### Run (Termux/Android)
+
+    pkg install termux-api
+    python -m nexus_core.proactive_monitor_v5_3
+
+---
+
+## Versions
+
+| Tag | Version | Date | Features | Status |
+|-----|---------|------|----------|--------|
+| v5.2-stable | 5.2.0 | 2026-12-27 | Basic monitoring + mobile UI | Stable (baseline) |
+| nexus-pm-v5.3.0 | 5.3.0 | 2026-12-27 | + Durable SQLite outbox | Stable |
+| v5.3.1 | 5.3.1 | 2026-12-30 | + Audit fixes + P1-A/B/C/D/F | Current |
+
+### Version Switching
+
+    # v5.2 par wapas
+    bash rollback.sh v5.2-stable
+    source venv_v5_2/bin/activate
+
+    # v5.3.1 par wapas
+    bash rollback.sh v5.3.1
+    source venv_v5_3_prod/bin/activate
+
+---
+
+## Testing
+
+    # All tests (76 total: 20 v5.2 + 46 v5.3 + 10 platform regressions)
+    python -m unittest discover -s tests -v
+
+    # Specific suites
+    python -m unittest tests.test_monitor_v5_3_integration -v
+    python -m unittest tests.test_platform_regressions -v
+
+---
+
+## Reliability Guarantees
+
+### v5.3.0 (Durable Outbox)
+
+1. **Durable Outbox**: Pending events SQLite event_outbox table mein persist
+2. **Atomic Delivery**: BEGIN IMMEDIATE transaction mein insert + delete
+3. **FIFO Ordering**: Events original detection timestamp ke saath deliver
+4. **Idempotency**: Duplicate event_id skip (unique index)
+5. **Fail-Safe Startup**: Initialization/migration/recovery fail ho to loop start nahi hota
+
+### v5.3.1 (Audit Fixes + P1 Reliability)
+
+- **P0 audit fixes**: battery_info() dict return, Windows/Termux Wi-Fi parsing, rollback.sh fix
+- **P1-A**: Wi-Fi alert 2 consecutive disconnected checks (30s)
+- **P1-B**: Ethernet-only PCs suppress Wi-Fi alerts
+- **P1-C**: Active alert state DB mein persist (monitor_state table)
+- **P1-D**: DB retention 30 days + WAL mode + timestamp index + auto_vacuum
+- **P1-F**: WebSocket ping/pong (30s), 64KB frame cap, max 5 clients
+
+---
+
+## Project Structure
+
+    NEXUS-AI/
+      nexus_core/
+        proactive_monitor_v5_2.py       # v5.2 baseline (frozen)
+        proactive_monitor_v5_3.py       # v5.3.1 current
+        system_monitor.py               # CPU/RAM/Disk/Battery
+        network_monitor.py              # Wi-Fi (nmcli/netsh/termux)
+        internet_monitor.py             # DNS+HTTPS check
+        process_analyzer.py             # Top CPU/RAM processes
+        notifications.py                # Desktop/Windows/Termux toast
+        alert_policy.py                 # Sustained high/recovery state machine
+        history_store.py                # SQLite readings + monitor_state + retention
+        event_store.py                  # SQLite events
+        mobile_server.py                # HTTP API (port 8765) + commands
+        ws_server.py                    # WebSocket server (port 8766) + hardening
+      tests/
+        test_monitor_v5_2_integration.py      # 20 baseline tests
+        test_monitor_v5_3_integration.py      # 46 v5.3 outbox tests
+        test_platform_regressions.py          # 10 cross-platform + P1 tests
+      requirements_v5_2.lock.txt
+      requirements_v5_3.lock.txt
+      rollback.sh
+      CHANGELOG.md
+      README.md
+
+---
+
+## Configuration
+
+    CHECK_INTERVAL = 15          # seconds (system check)
+    INTERNET_INTERVAL = 120      # seconds (internet check)
+    CONFIRM_CHECKS = 2           # internet failure confirmations
+    MAX_PENDING_EVENTS = 1024    # outbox capacity
+
 Alert thresholds (AlertPolicy):
+- CPU: high >= 85%, recovery < 60%, high_checks=3, recovery_checks=2
+- RAM: high >= 85%, recovery < 70%, high_checks=3, recovery_checks=2
+- Disk: >= 90%
+- Wi-Fi: 2 consecutive disconnected samples (hysteresis)
+- Internet: 2 consecutive failures
 
-CPU: high ≥ 85%, recovery < 60%, high_checks=3, recovery_checks=2
+---
 
-RAM: high ≥ 85%, recovery < 70%, high_checks=3, recovery_checks=2
-
-Disk: ≥ 90%
-
-Wi-Fi: 2 consecutive disconnected samples (hysteresis)
-
-Internet: 2 consecutive failures
-
-📜 License
+## License
 (TBD)
 
-👤 Author
-Saqib Sana Ullah
-
-GitHub: @saqibsanaullah1
+## Author
+**Saqib Sana Ullah**
+- GitHub: @saqibsanaullah1
