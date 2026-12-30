@@ -198,7 +198,7 @@ Alert thresholds (AlertPolicy):
 ---
 
 ## License
-(TBD)
+MIT — see [LICENSE](LICENSE) file.
 
 ## Author
 **Saqib Sana Ullah**
@@ -219,7 +219,7 @@ Install systemd units:
 Token setup (required for dashboard + WS):
 
     echo "NEXUS_MOBILE_TOKEN=$(openssl rand -hex 32)" > ~/.config/nexus.env
-    echo "NEXUS_WS_HOST=192.168.128.165" >> ~/.config/nexus.env
+    echo "NEXUS_WS_HOST=<YOUR-LAPTOP-IP>" >> ~/.config/nexus.env
     chmod 600 ~/.config/nexus.env
     systemctl --user restart nexus-dashboard.service nexus-ws.service
 

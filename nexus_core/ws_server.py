@@ -326,9 +326,8 @@ def handshake(conn):
     auth = headers.get("authorization", "")
     if auth.lower().startswith("bearer "):
         token = auth[7:].strip()
-    # Keep query string fallback for backward compat (app uses header anyway)
-    if not token and "token=" in path:
-        token = path.split("token=", 1)[1].split("&")[0]
+    # Security: no query-string token fallback (app uses Authorization header)
+    # ?token= would leak in logs and browser history
 
     if not TOKEN or not hmac.compare_digest(token.encode(), TOKEN.encode()):
         conn.sendall(b"HTTP/1.1 401 Unauthorized\r\nContent-Length: 12\r\n\r\nUnauthorized")

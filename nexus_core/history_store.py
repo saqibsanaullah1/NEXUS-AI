@@ -196,7 +196,20 @@ def set_active_alert_and_enqueue(
             db.execute("BEGIN IMMEDIATE")
             tx_started = True
 
-            # 1. Update monitor_state (idempotent)
+            # 1. Check duplicate event_id FIRST (before state mutation)
+            dup_outbox = db.execute(
+                "SELECT 1 FROM event_outbox WHERE event_id = ? LIMIT 1", (event_id,)
+            ).fetchone()
+            dup_events = db.execute(
+                "SELECT 1 FROM system_events WHERE event_id = ? LIMIT 1", (event_id,)
+            ).fetchone()
+            if dup_outbox or dup_events:
+                # Duplicate: no state change, no outbox insert
+                db.execute("COMMIT")
+                tx_started = False
+                return "duplicate"
+
+            # 2. Update monitor_state (only if not duplicate)
             if event_type == "alert":
                 db.execute(
                     """
@@ -214,18 +227,6 @@ def set_active_alert_and_enqueue(
                     "UPDATE monitor_state SET active_alert = 0, alert_message = NULL WHERE component = ?",
                     (component,),
                 )
-
-            # 2. Check duplicate event_id
-            dup_outbox = db.execute(
-                "SELECT 1 FROM event_outbox WHERE event_id = ? LIMIT 1", (event_id,)
-            ).fetchone()
-            dup_events = db.execute(
-                "SELECT 1 FROM system_events WHERE event_id = ? LIMIT 1", (event_id,)
-            ).fetchone()
-            if dup_outbox or dup_events:
-                db.execute("COMMIT")
-                tx_started = False
-                return "duplicate"
 
             # 3. Capacity check
             pending_row = db.execute("SELECT COUNT(*) FROM event_outbox").fetchone()

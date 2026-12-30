@@ -5,7 +5,7 @@ After=network.target
 [Service]
 Type=simple
 WorkingDirectory=%h/NEXUS-AI
-ExecStart=/usr/bin/python3 -m nexus_core.mobile_server
+ExecStart=%h/NEXUS-AI/venv_v5_3_prod/bin/python -m nexus_core.mobile_server
 Restart=on-failure
 RestartSec=5
 EnvironmentFile=%h/.config/nexus.env
