@@ -4,6 +4,55 @@ All notable changes to this project are documented in this file.
 
 ---
 
+## [5.3.1] — 2026-12-30 — `v5.3.1`
+
+**Code Identity:** `NEXUS-PM-5.3.0-DURABLE-SQLITE-OUTBOX` (no version bump in core identity)
+
+### Added (P1 Reliability)
+- **P1-C (Active state persistence)**: `monitor_state` table in `history_store` — active alerts survive restart
+  - `set_active_alert()`, `clear_active_alert()`, `load_active_alerts()`
+  - Startup: restore active alerts from DB; condition normal ho to downtime recovery event
+- **P1-F (WebSocket hardening)**: `ws_server.py`
+  - `MAX_FRAME_SIZE = 65536` (64KB frame cap)
+  - `MAX_CLIENTS = 5` (concurrent client limit)
+  - `PING_INTERVAL = 30`, `PONG_TIMEOUT = 15` (dead client cleanup)
+- **P1-D (DB retention + WAL)**: `history_store.py`
+  - `PRAGMA journal_mode=WAL`, `synchronous=NORMAL`, `busy_timeout=5000`
+  - `idx_system_readings_timestamp` index
+  - `cleanup_old_readings(days=30)` — called at monitor startup (graceful)
+  - `migrate_auto_vacuum()` — one-time CLI migration (auto_vacuum=INCREMENTAL + VACUUM)
+- **P1-A (Wi-Fi hysteresis)**: 2 consecutive disconnected samples before alert (30s)
+- **P1-B (Ethernet-only suppress)**: `wifi_devices=[]` + `wifi_enabled=None` → no Wi-Fi alert
+- **10 new regression tests** in `tests/test_platform_regressions.py`
+
+### Fixed (P0 from audit)
+- `ws_server.battery_info()` returns dict (was tuple → `AttributeError` on every status frame)
+- Windows Wi-Fi detection: `"connected" in "disconnected"` bug → exact match
+- Termux Wi-Fi detection: `<unknown ssid>` treated as connected → fix
+- `rollback.sh`: v5.2 checkout fail (lock files not in tag) → checkout only code dirs
+- `mobile_server` internet command: show "checking" instead of premature "Unavailable"
+
+### Changed
+- `mobile_server.py`: 3 new chat commands (`top`, `logs`/`alerts`, clean `internet` format)
+- `ws_server.py`: `NEXUS_WS_HOST` env var respected (default 0.0.0.0, set to LAN IP in prod)
+- `system_monitor.py`, `network_monitor.py`, `notifications.py`: cross-platform adapters (Windows 11 + Termux)
+- `history_store.py`: WAL mode, retention, index, monitor_state
+- `proactive_monitor_v5_3.py`: state restore at startup, persist on alert/recovery
+
+### Dependencies
+- **Zero new external dependencies** (same lock files as v5.3.0)
+- `psutil==7.2.2`, `websockets==17.4`
+
+### Tests
+- **76/76 pass** (20 v5.2 + 46 v5.3 + 10 platform regressions)
+- Live verified: SIGKILL crash recovery, CPU 8-core stress, Wi-Fi disconnect, internet outage, startup outbox recovery, downtime recovery
+
+### Migration
+- One-time manual: `python -c "from nexus_core.history_store import migrate_auto_vacuum; migrate_auto_vacuum()"`
+- Live migration completed: 24,653 old readings deleted (51,683 → 27,088, 30-day retention)
+
+---
+
 ## [5.3.0] — 2026-12-27 — `nexus-pm-v5.3.0`
 
 **Code Identity:** `NEXUS-PM-5.3.0-DURABLE-SQLITE-OUTBOX`
