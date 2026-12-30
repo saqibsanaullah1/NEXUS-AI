@@ -74,7 +74,7 @@ NEXUS-AI is an **offline-first, local Wi-Fi based system monitoring tool**. It m
 
     # Test
     python -m unittest discover -s tests -v
-    # Expected: 79/79 tests pass
+    # Expected: 80/80 tests pass
 
 ---
 
@@ -153,7 +153,7 @@ Note: Linux path `~/.local/share/nexus-ai/history.db` — 30 days retention.
 
 ## Testing
 
-    # All tests (79 total: 20 v5.2 + 46 v5.3 + 13 platform regressions)
+    # All tests (80 total: 20 v5.2 + 46 v5.3 + 14 platform regressions)
     python -m unittest discover -s tests -v
 
     # Specific suites
@@ -225,7 +225,7 @@ Note: Linux path `~/.local/share/nexus-ai/history.db` — 30 days retention.
       tests/
         test_monitor_v5_2_integration.py      # 20 baseline tests
         test_monitor_v5_3_integration.py      # 46 v5.3 outbox tests
-        test_platform_regressions.py          # 13 cross-platform + P1/P2 tests
+        test_platform_regressions.py          # 14 cross-platform + P1/P2 tests
       requirements_v5_2.lock.txt
       requirements_v5_3.lock.txt
       rollback.sh
@@ -233,6 +233,17 @@ Note: Linux path `~/.local/share/nexus-ai/history.db` — 30 days retention.
       README.md
 
 ---
+
+## Legacy / Archive
+
+Older prototypes (`nexus_v3*`, `nexus_v4*`, `proactive_monitor_v5_1`,
+`proactive_monitor.py`, `voice_tools*`, `cloud_*`, `continuous_monitor.py`,
+`diagnostic_engine.py`, `decision_router.py`, `settings_manager.py`,
+`test_settings_security.py`, `start_nexus_v4_*.sh`) are in `archive/`.
+They are not imported by any active module, test, or service.
+
+---
+
 
 ## Configuration
 

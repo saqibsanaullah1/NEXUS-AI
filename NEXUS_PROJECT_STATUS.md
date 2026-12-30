@@ -6,6 +6,14 @@
 > **Repository path (developer machine):** `~/NEXUS-AI`  
 > **Status:** Evidence-based snapshot; not a claim that the whole project is complete.
 
+
+> **Archive notice (v5.3.5+):** Legacy prototypes are now in `archive/`.
+> Paths below that reference `nexus_v3*`, `nexus_v4*`, `voice_tools*`,
+> `cloud_*`, `continuous_monitor.py`, `diagnostic_engine.py`,
+> `decision_router.py`, `settings_manager.py`, `test_settings_security.py`,
+> `proactive_monitor.py`, `proactive_monitor_v5_1.py`, and
+> `start_nexus_v4_*.sh` are historical. Their current location is `archive/`.
+> Active entry point: `nexus_core/proactive_monitor_v5_3.py`.
 ---
 
 ## 1. Project direction
