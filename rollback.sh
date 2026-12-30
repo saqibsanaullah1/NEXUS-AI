@@ -20,13 +20,17 @@ case "$TAG" in
         VENV="venv_v5_2"
         ENTRY="nexus_core.proactive_monitor_v5_2"
         ;;
+    v5.3.1)
+        VENV="venv_v5_3_prod"
+        ENTRY="nexus_core.proactive_monitor_v5_3"
+        ;;
     nexus-pm-v5.3.0)
         VENV="venv_v5_3_test"
         ENTRY="nexus_core.proactive_monitor_v5_3"
         ;;
     *)
         echo "❌ Unknown tag: $TAG"
-        echo "Available: v5.2-stable | nexus-pm-v5.3.0"
+        echo "Available: v5.2-stable | nexus-pm-v5.3.0 | v5.3.1"
         exit 1
         ;;
 esac

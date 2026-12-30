@@ -121,6 +121,7 @@ def get_network_status():
         "wifi_enabled": wifi_state == "enabled"
             if wifi_state is not None else None,
         "wifi_devices": wifi_devices,
+        "wifi_present": bool(wifi_devices) if device_data is not None else None,
         "wifi_connected": bool(connected_devices),
         "network_name": (
             connected_devices[0]["connection"]

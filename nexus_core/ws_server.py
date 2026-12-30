@@ -333,8 +333,8 @@ def handshake(conn):
     return True
 
 
-def status_loop(conn, lock, alive):
-    while alive.is_set():
+def status_loop(conn, lock, stop):
+    while not stop.is_set():
         try:
             data = http_status()
             send_json(conn, lock, {"type": "status", "ts": int(time.time() * 1000), "data": data})
@@ -343,46 +343,54 @@ def status_loop(conn, lock, alive):
                 send_json(conn, lock, {"type": "error", "error": f"status unavailable: {exc}"})
             except Exception:
                 break
-        alive.wait(2.0)
+        stop.wait(2.0)
 
 
-def ping_loop(conn, lock, alive, pong_event):
+def drop(conn):
+    """shutdown() blocked recv/sendall ko jagata hai; sirf close() nahi jagata."""
+    try:
+        conn.shutdown(socket.SHUT_RDWR)
+    except OSError:
+        pass
+
+
+def ping_loop(conn, lock, stop, pong_event):
     """P1-F: server-side ping every PING_INTERVAL; close if no pong within PONG_TIMEOUT."""
-    while alive.is_set():
-        if not alive.wait(PING_INTERVAL):
-            return
+    while not stop.wait(PING_INTERVAL):
         try:
             pong_event.clear()
             send_frame(conn, lock, 9, b"nexus-ping")  # opcode 9 = ping
             if not pong_event.wait(PONG_TIMEOUT):
-                print(f"WS ping timeout — closing stale connection", flush=True)
-                alive.clear()
-                try:
-                    conn.close()
-                except Exception:
-                    pass
+                print("WS ping timeout — closing stale connection", flush=True)
+                drop(conn)
                 return
         except Exception:
-            alive.clear()
+            drop(conn)
             return
 
 
 def handle_client(conn, addr):
     print(f"WS connect {addr}", flush=True)
     lock = threading.Lock()
-    alive = threading.Event()
-    alive.set()
+    stop = threading.Event()
     pong_event = threading.Event()
     try:
-        conn.settimeout(30)
-        if not handshake(conn):
+        conn.settimeout(10)
+        # Poore handshake ki deadline, warna idle sockets slot rok lete hain.
+        deadline = threading.Timer(10, drop, args=(conn,))
+        deadline.start()
+        try:
+            ok = handshake(conn)
+        finally:
+            deadline.cancel()
+        if not ok:
             return
         conn.settimeout(None)
-        threading.Thread(target=status_loop, args=(conn, lock, alive), daemon=True).start()
-        threading.Thread(target=ping_loop, args=(conn, lock, alive, pong_event), daemon=True).start()
+        threading.Thread(target=status_loop, args=(conn, lock, stop), daemon=True).start()
+        threading.Thread(target=ping_loop, args=(conn, lock, stop, pong_event), daemon=True).start()
 
         fragments = b""
-        while alive.is_set():
+        while not stop.is_set():
             fin, opcode, payload = read_frame(conn)
             if opcode == 8:  # close
                 break
@@ -415,13 +423,13 @@ def handle_client(conn, addr):
                     try:
                         send_json(conn, lock, {"type": "reply", "reply": reply})
                     except Exception:
-                        alive.clear()
+                        drop(conn)
 
                 threading.Thread(target=run_command, daemon=True).start()
     except Exception as exc:
         print(f"WS disconnect {addr}: {exc}", flush=True)
     finally:
-        alive.clear()
+        stop.set()
         try:
             conn.close()
         except Exception:

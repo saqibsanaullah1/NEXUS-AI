@@ -618,14 +618,9 @@ def detect_issues(
     if system["disk_percent"] >= 90:
         issues["storage"] = "Storage 90% se zyada bhar chuki hai."
 
-    wifi_devices = network.get("wifi_devices")
-    wifi_enabled = network.get("wifi_enabled")
-    # P1-B: Ethernet-only PC par Wi-Fi hardware hi nahi hota
-    # (wifi_devices == [] aur wifi_enabled is None) -> alert suppress karo.
-    wifi_capable = not (
-        wifi_devices == [] and wifi_enabled is None
-    )
-    if wifi_capable and not network["wifi_connected"]:
+    # P1-B: sirf tab suppress jab adapter ne pakka bataya ho ke Wi-Fi
+    # hardware nahi (False). None = pata nahi, alert chalne do.
+    if network.get("wifi_present") is not False and not network["wifi_connected"]:
         issues["wifi"] = "Wi-Fi disconnected hai."
 
     # Wi-Fi disconnected hone par alag internet alert nahi.
@@ -745,7 +740,11 @@ def main() -> int:
     internet_state = "unknown"
     internet_failures = 0
     next_internet_check = 0.0
-    wifi_failures = 0
+    # P1-C: restored alerts ke liye policy/counter bhi restore karo,
+    # warna recovery kabhi nahi aati ya jhooti aati hai.
+    cpu_policy.active = "cpu" in active
+    ram_policy.active = "memory" in active
+    wifi_failures = CONFIRM_CHECKS if "wifi" in active else 0
 
     def mark_notified(event_id: str) -> bool:
         """Return ``True`` if notification has not yet been attempted for ``event_id``."""

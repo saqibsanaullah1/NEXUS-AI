@@ -45,6 +45,7 @@ class WifiHysteresisRegressions(unittest.TestCase):
             "wifi_connected": False,
             "wifi_enabled": None,
             "wifi_devices": [],
+            "wifi_present": False,
         }
         issues = monitor.detect_issues(sys_ok, net_eth, "unknown")
         self.assertNotIn("wifi", issues)
@@ -60,6 +61,16 @@ class WifiHysteresisRegressions(unittest.TestCase):
         issues = monitor.detect_issues(sys_ok, net_off, "unknown")
         self.assertIn("wifi", issues)
 
+
+
+class TermuxWifiAlert(unittest.TestCase):
+    def test_termux_disconnect_still_alerts(self):
+        from nexus_core import proactive_monitor_v5_3 as monitor
+        out = json.dumps({"supplicant_state": "DISCONNECTED"})
+        with mock.patch.object(network_monitor, "run_command", return_value=out):
+            net = network_monitor._termux_network_status()
+        usage = {"cpu_percent": 0, "ram_percent": 0, "disk_percent": 0}
+        self.assertIn("wifi", monitor.detect_issues(usage, net, "unknown"))
 
 
 class MonitorStateP1CTests(unittest.TestCase):
