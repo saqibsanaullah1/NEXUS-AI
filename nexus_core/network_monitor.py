@@ -40,6 +40,8 @@ def _windows_network_status():
         "timestamp": datetime.now().isoformat(timespec="seconds"),
         "wifi_enabled": wifi_enabled,
         "wifi_devices": [],
+        # GPT N-05: netsh call succeeded => Wi-Fi hardware present
+        "wifi_present": True if data is not None else None,
         "wifi_connected": wifi_connected,
         "network_name": network_name,
         "default_route_available": True,
@@ -61,6 +63,8 @@ def _termux_network_status():
                 "timestamp": datetime.now().isoformat(timespec="seconds"),
                 "wifi_enabled": True if connected else None,
                 "wifi_devices": [],
+                # GPT N-05: termux-wifi-connectioninfo succeeded => Wi-Fi hardware present
+                "wifi_present": True,
                 "wifi_connected": connected,
                 "network_name": ssid,
                 "default_route_available": True,

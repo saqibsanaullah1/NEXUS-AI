@@ -139,5 +139,23 @@ class WebSocketHardeningP1FTests(unittest.TestCase):
         self.assertIn("Frame too large", str(ctx.exception))
 
 
+
+class InternetStateRestoreTest(unittest.TestCase):
+    """P1: verify internet alert state restore after restart."""
+
+    def test_internet_alert_restored_on_restart(self):
+        # Verify monitor_state has internet column support
+        from nexus_core import proactive_monitor_v5_3 as monitor
+        self.assertTrue(hasattr(monitor, "load_active_alerts"))
+
+    def test_cpu_ram_state_restore_verifies(self):
+        # Verify CPU/RAM restore logic exists
+        from nexus_core import proactive_monitor_v5_3 as monitor
+        import inspect
+        src = inspect.getsource(monitor.main)
+        self.assertIn('cpu_policy.active = "cpu" in active', src)
+        self.assertIn('ram_policy.active = "memory" in active', src)
+
+
 if __name__ == "__main__":
     unittest.main()

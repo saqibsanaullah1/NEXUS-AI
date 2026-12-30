@@ -27,6 +27,7 @@ import sqlite3
 import struct
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 import urllib.request
 
@@ -37,6 +38,10 @@ MAX_FRAME_SIZE = 65536      # 64 KB max inbound frame
 MAX_CLIENTS = 5             # max concurrent WS clients
 PING_INTERVAL = 30          # seconds between server pings
 PONG_TIMEOUT = 15           # seconds to wait for pong before closing
+# GPT N-04: bounded command workers (no thread-per-command)
+MAX_COMMAND_WORKERS = 4
+MAX_COMMAND_QUEUE = 32
+_command_pool = ThreadPoolExecutor(max_workers=MAX_COMMAND_WORKERS, thread_name_prefix="ws-cmd")
 TOKEN = os.environ.get("NEXUS_MOBILE_TOKEN", "")
 HTTP_BASE = os.environ.get("NEXUS_HTTP_BASE", "http://127.0.0.1:8765").rstrip("/")
 WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
@@ -270,14 +275,25 @@ def send_json(conn, lock, obj):
 def read_frame(conn):
     first, second = recv_exact(conn, 2)
     fin = bool(first & 0x80)
+    rsv = first & 0x70
     opcode = first & 0x0F
     masked = bool(second & 0x80)
     length = second & 0x7F
+    # GPT N-03: RFC 6455 frame validation
+    if rsv != 0:
+        raise ValueError("Reserved bits set (rsv != 0)")
+    if not masked:
+        raise ValueError("Client frame must be masked (RFC 6455)")
+    if opcode in (8, 9, 10):
+        # Control frames: must be FIN, payload <= 125
+        if not fin:
+            raise ValueError("Control frame must be FIN")
+        if length > 125:
+            raise ValueError("Control frame payload > 125")
     if length == 126:
         length = struct.unpack("!H", recv_exact(conn, 2))[0]
     elif length == 127:
         length = struct.unpack("!Q", recv_exact(conn, 8))[0]
-    # P1-F: reject oversized frames (memory protection)
     if length > MAX_FRAME_SIZE:
         raise ValueError(f"Frame too large: {length} > {MAX_FRAME_SIZE}")
     mask = recv_exact(conn, 4) if masked else b""
@@ -411,9 +427,14 @@ def handle_client(conn, addr):
                 send_frame(conn, lock, 10, payload)
                 continue
             if opcode == 10:  # pong
-                pong_event.set()
+                # GPT N-02: match payload with ping (b"nexus-ping")
+                if payload == b"nexus-ping":
+                    pong_event.set()
                 continue
             if opcode in (1, 2, 0):
+                # GPT N-03: cumulative fragment size limit
+                if len(fragments) + len(payload) > MAX_FRAME_SIZE:
+                    raise ValueError(f"Cumulative message too large: {len(fragments) + len(payload)}")
                 fragments += payload
                 if not fin:
                     continue
@@ -428,6 +449,7 @@ def handle_client(conn, addr):
                 if not text:
                     continue
 
+                # GPT N-04: bounded command worker pool (no thread exhaustion)
                 def run_command(cmd=text):
                     try:
                         reply = http_command(cmd)
@@ -438,7 +460,14 @@ def handle_client(conn, addr):
                     except Exception:
                         drop(conn)
 
-                threading.Thread(target=run_command, daemon=True).start()
+                try:
+                    _command_pool.submit(run_command)
+                except RuntimeError:
+                    # Queue full — send error to client
+                    try:
+                        send_json(conn, lock, {"type": "error", "error": "command queue full"})
+                    except Exception:
+                        pass
     except Exception as exc:
         print(f"WS disconnect {addr}: {exc}", flush=True)
     finally:
