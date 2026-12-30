@@ -93,5 +93,40 @@ class MonitorStateP1CTests(unittest.TestCase):
                 self.assertEqual(history_store.load_active_alerts(), {})
 
 
+
+class WebSocketHardeningP1FTests(unittest.TestCase):
+    """P1-F: WebSocket hardening (frame cap, ping/pong, connection limit)."""
+
+    def test_max_frame_size_constant_exists(self):
+        from nexus_core import ws_server
+        self.assertEqual(ws_server.MAX_FRAME_SIZE, 65536)
+        self.assertEqual(ws_server.MAX_CLIENTS, 5)
+        self.assertEqual(ws_server.PING_INTERVAL, 30)
+        self.assertEqual(ws_server.PONG_TIMEOUT, 15)
+
+    def test_read_frame_rejects_oversized_frame(self):
+        from nexus_core import ws_server
+        # Simulate a frame with length > MAX_FRAME_SIZE (using 127 extended length)
+        import struct as _struct
+        first = 0x81  # FIN + text
+        second = 0x80 | 127  # masked + extended 64-bit length
+        length = ws_server.MAX_FRAME_SIZE + 1
+        header = bytes([first, second]) + _struct.pack("!Q", length)
+        # Fake conn that returns our header bytes via recv_exact
+        class FakeConn:
+            def __init__(self, data):
+                self._data = data
+                self._pos = 0
+            def recv(self, n):
+                chunk = self._data[self._pos:self._pos + n]
+                self._pos += len(chunk)
+                return chunk
+        fake = FakeConn(header)
+        # read_frame should raise ValueError BEFORE trying to read payload
+        with self.assertRaises(ValueError) as ctx:
+            ws_server.read_frame(fake)
+        self.assertIn("Frame too large", str(ctx.exception))
+
+
 if __name__ == "__main__":
     unittest.main()

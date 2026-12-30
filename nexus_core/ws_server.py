@@ -32,6 +32,11 @@ import urllib.request
 
 HOST = os.environ.get("NEXUS_WS_HOST", "0.0.0.0")
 PORT = int(os.environ.get("NEXUS_WS_PORT", "8766"))
+# P1-F: WebSocket hardening constants
+MAX_FRAME_SIZE = 65536      # 64 KB max inbound frame
+MAX_CLIENTS = 5             # max concurrent WS clients
+PING_INTERVAL = 30          # seconds between server pings
+PONG_TIMEOUT = 15           # seconds to wait for pong before closing
 TOKEN = os.environ.get("NEXUS_MOBILE_TOKEN", "")
 HTTP_BASE = os.environ.get("NEXUS_HTTP_BASE", "http://127.0.0.1:8765").rstrip("/")
 WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
@@ -272,6 +277,9 @@ def read_frame(conn):
         length = struct.unpack("!H", recv_exact(conn, 2))[0]
     elif length == 127:
         length = struct.unpack("!Q", recv_exact(conn, 8))[0]
+    # P1-F: reject oversized frames (memory protection)
+    if length > MAX_FRAME_SIZE:
+        raise ValueError(f"Frame too large: {length} > {MAX_FRAME_SIZE}")
     mask = recv_exact(conn, 4) if masked else b""
     payload = recv_exact(conn, length) if length else b""
     if masked:
@@ -338,17 +346,40 @@ def status_loop(conn, lock, alive):
         alive.wait(2.0)
 
 
+def ping_loop(conn, lock, alive, pong_event):
+    """P1-F: server-side ping every PING_INTERVAL; close if no pong within PONG_TIMEOUT."""
+    while alive.is_set():
+        if not alive.wait(PING_INTERVAL):
+            return
+        try:
+            pong_event.clear()
+            send_frame(conn, lock, 9, b"nexus-ping")  # opcode 9 = ping
+            if not pong_event.wait(PONG_TIMEOUT):
+                print(f"WS ping timeout — closing stale connection", flush=True)
+                alive.clear()
+                try:
+                    conn.close()
+                except Exception:
+                    pass
+                return
+        except Exception:
+            alive.clear()
+            return
+
+
 def handle_client(conn, addr):
     print(f"WS connect {addr}", flush=True)
     lock = threading.Lock()
     alive = threading.Event()
     alive.set()
+    pong_event = threading.Event()
     try:
         conn.settimeout(30)
         if not handshake(conn):
             return
         conn.settimeout(None)
         threading.Thread(target=status_loop, args=(conn, lock, alive), daemon=True).start()
+        threading.Thread(target=ping_loop, args=(conn, lock, alive, pong_event), daemon=True).start()
 
         fragments = b""
         while alive.is_set():
@@ -359,6 +390,7 @@ def handle_client(conn, addr):
                 send_frame(conn, lock, 10, payload)
                 continue
             if opcode == 10:  # pong
+                pong_event.set()
                 continue
             if opcode in (1, 2, 0):
                 fragments += payload
@@ -406,9 +438,30 @@ def main():
     server.listen(5)
     print(f"NEXUS WebSocket listening on ws://{HOST}:{PORT}/ws", flush=True)
     print(f"Status source: {HTTP_BASE}/api/status", flush=True)
+    active_clients: set = set()
+    active_lock = threading.Lock()
+
+    def _handle_wrapper(conn, addr):
+        try:
+            handle_client(conn, addr)
+        finally:
+            with active_lock:
+                active_clients.discard(addr)
+
     while True:
         conn, addr = server.accept()
-        threading.Thread(target=handle_client, args=(conn, addr), daemon=True).start()
+        with active_lock:
+            if len(active_clients) >= MAX_CLIENTS:
+                print(f"WS max clients ({MAX_CLIENTS}) reached — rejecting {addr}", flush=True)
+                try:
+                    conn.close()
+                except Exception:
+                    pass
+                continue
+            active_clients.add(addr)
+        threading.Thread(
+            target=_handle_wrapper, args=(conn, addr), daemon=True
+        ).start()
 
 
 if __name__ == "__main__":
