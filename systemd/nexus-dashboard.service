@@ -1,0 +1,14 @@
+[Unit]
+Description=NEXUS mobile dashboard (HTTP API)
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/NEXUS-AI
+ExecStart=/usr/bin/python3 -m nexus_core.mobile_server
+Restart=on-failure
+RestartSec=5
+EnvironmentFile=%h/.config/nexus.env
+
+[Install]
+WantedBy=default.target

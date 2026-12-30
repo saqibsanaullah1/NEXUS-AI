@@ -201,3 +201,28 @@ Alert thresholds (AlertPolicy):
 ## Author
 **Saqib Sana Ullah**
 - GitHub: @saqibsanaullah1
+
+---
+
+## Deployment (Systemd)
+
+Install systemd units:
+
+    mkdir -p ~/.config/systemd/user/
+    cp systemd/*.service ~/.config/systemd/user/
+    systemctl --user daemon-reload
+    systemctl --user enable nexus-monitor.service nexus-dashboard.service nexus-ws.service
+    systemctl --user start nexus-monitor.service nexus-dashboard.service nexus-ws.service
+
+Token setup (required for dashboard + WS):
+
+    echo "NEXUS_MOBILE_TOKEN=$(openssl rand -hex 32)" > ~/.config/nexus.env
+    echo "NEXUS_WS_HOST=192.168.128.165" >> ~/.config/nexus.env
+    chmod 600 ~/.config/nexus.env
+    systemctl --user restart nexus-dashboard.service nexus-ws.service
+
+Verify:
+
+    systemctl --user status nexus-monitor.service nexus-dashboard.service nexus-ws.service
+
+Note: Linux path `~/.local/share/nexus-ai/history.db` — 30 days retention.

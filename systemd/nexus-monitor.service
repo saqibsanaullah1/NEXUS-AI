@@ -1,0 +1,13 @@
+[Unit]
+Description=NEXUS AI Proactive System Monitor
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/NEXUS-AI
+ExecStart=%h/NEXUS-AI/venv_v5_3_prod/bin/python -u -m nexus_core.proactive_monitor_v5_3
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target
