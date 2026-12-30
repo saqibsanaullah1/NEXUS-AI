@@ -283,7 +283,7 @@ class Handler(BaseHTTPRequestHandler):
             }), "application/manifest+json")
             return
         if self.path in ("/icon-192.png", "/icon-512.png"):
-            data = open("nexus_core/assets" + self.path, "rb").read()
+            data = open(Path(__file__).parent / "assets" / self.path.lstrip("/"), "rb").read()
             self.send_response(200)
             self.send_header("Content-Type", "image/png")
             self.send_header("Content-Length", str(len(data)))
@@ -324,11 +324,29 @@ class Handler(BaseHTTPRequestHandler):
         if not hmac.compare_digest(given.encode(), ("Bearer " + TOKEN).encode()):
             self._send(401, '{"error":"unauthorized"}', "application/json")
             return
-        length = min(int(self.headers.get("Content-Length", 0)), 10000)
+        # GPT S-01: strict Content-Length validation
+        raw_length = self.headers.get("Content-Length", "0")
         try:
-            text = json.loads(self.rfile.read(length)).get("text", "").strip()
+            length = int(raw_length)
+        except (ValueError, TypeError):
+            self._send(400, '{"error":"invalid Content-Length"}', "application/json")
+            return
+        if length < 0:
+            self._send(400, '{"error":"negative Content-Length"}', "application/json")
+            return
+        if length > 10000:
+            self._send(413, '{"error":"request too large"}', "application/json")
+            return
+        try:
+            body = self.rfile.read(length).decode("utf-8", errors="replace")
+            obj = json.loads(body)
         except Exception:
-            text = ""
+            self._send(400, '{"error":"invalid JSON"}', "application/json")
+            return
+        if not isinstance(obj, dict):
+            self._send(400, '{"error":"JSON must be object"}', "application/json")
+            return
+        text = str(obj.get("text", "")).strip()
         if not text:
             self._send(400, '{"error":"command khali hai"}', "application/json")
             return

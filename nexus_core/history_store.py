@@ -3,6 +3,10 @@ from pathlib import Path
 from datetime import datetime
 
 
+class OutboxFullError(RuntimeError):
+    """Raised when the durable SQLite outbox has reached its bound."""
+
+
 DB_PATH = (
     Path.home()
     / ".local"
@@ -152,6 +156,108 @@ def load_active_alerts() -> dict[str, str]:
             "SELECT component, alert_message FROM monitor_state WHERE active_alert = 1"
         ).fetchall()
     return {comp: (msg or "") for comp, msg in rows}
+
+
+def set_active_alert_and_enqueue(
+    event_id: str,
+    timestamp: str,
+    component: str,
+    event_type: str,
+    message: str,
+    details: str | None,
+    *,
+    db_path=None,
+    max_pending: int = 1024,
+) -> str:
+    """GPT R-02: Atomically update monitor_state AND insert into event_outbox.
+
+    Both operations run in ONE BEGIN IMMEDIATE transaction. If either fails,
+    both roll back — no inconsistent state.
+
+    Returns:
+      "inserted"  — state updated + outbox row inserted
+      "duplicate" — event_id already exists (state still updated, outbox skipped)
+    Raises:
+      OutboxFullError — outbox at capacity (state rolled back too)
+    """
+    import sqlite3
+    from contextlib import closing
+
+    path = Path(db_path) if db_path is not None else DB_PATH
+    path.parent.mkdir(parents=True, exist_ok=True)
+    created_at = datetime.now().isoformat(timespec="seconds")
+
+    with closing(sqlite3.connect(path, timeout=5)) as db:
+        db.execute("PRAGMA journal_mode=WAL")
+        db.execute("PRAGMA busy_timeout=5000")
+        db.isolation_level = None  # explicit BEGIN IMMEDIATE
+        tx_started = False
+        try:
+            db.execute("BEGIN IMMEDIATE")
+            tx_started = True
+
+            # 1. Update monitor_state (idempotent)
+            if event_type == "alert":
+                db.execute(
+                    """
+                    INSERT INTO monitor_state (component, active_alert, alert_message, alert_started_at)
+                    VALUES (?, 1, ?, ?)
+                    ON CONFLICT(component) DO UPDATE SET
+                        active_alert = 1,
+                        alert_message = excluded.alert_message,
+                        alert_started_at = COALESCE(monitor_state.alert_started_at, excluded.alert_started_at)
+                    """,
+                    (component, message, timestamp),
+                )
+            elif event_type == "recovered":
+                db.execute(
+                    "UPDATE monitor_state SET active_alert = 0, alert_message = NULL WHERE component = ?",
+                    (component,),
+                )
+
+            # 2. Check duplicate event_id
+            dup_outbox = db.execute(
+                "SELECT 1 FROM event_outbox WHERE event_id = ? LIMIT 1", (event_id,)
+            ).fetchone()
+            dup_events = db.execute(
+                "SELECT 1 FROM system_events WHERE event_id = ? LIMIT 1", (event_id,)
+            ).fetchone()
+            if dup_outbox or dup_events:
+                db.execute("COMMIT")
+                tx_started = False
+                return "duplicate"
+
+            # 3. Capacity check
+            pending_row = db.execute("SELECT COUNT(*) FROM event_outbox").fetchone()
+            pending_count = int(pending_row[0]) if pending_row else 0
+            if pending_count >= max_pending:
+                db.execute("ROLLBACK")
+                tx_started = False
+                raise OutboxFullError(
+                    f"Durable SQLite outbox full ({pending_count}/{max_pending})"
+                )
+
+            # 4. Insert into event_outbox
+            db.execute(
+                """
+                INSERT INTO event_outbox (
+                    event_id, timestamp, component, event_type,
+                    message, details, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                (event_id, timestamp, component, event_type, message, details, created_at),
+            )
+
+            db.execute("COMMIT")
+            tx_started = False
+            return "inserted"
+        except BaseException:
+            if tx_started:
+                try:
+                    db.execute("ROLLBACK")
+                except sqlite3.Error:
+                    pass
+            raise
 
 
 def count_readings():

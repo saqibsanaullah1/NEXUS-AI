@@ -934,19 +934,25 @@ class MonitorV53IntegrationTests(unittest.TestCase):
     # ── Retry buffer, outbox overflow & notification behavior ─────────────
 
     def test_33_retry_buffer_preserves_fifo_timestamp_and_event_id_on_enqueue_failure(self):
+        # GPT R-02: record_transition now uses set_active_alert_and_enqueue (atomic).
+        # We simulate enqueue failure by patching the atomic function.
+        from nexus_core import history_store
         frames = [Frame(wifi=False), Frame(wifi=False), Frame(wifi=True), Frame(wifi=True)]
-        real_enq = monitor.enqueue_event_with_status
+        real_atomic = history_store.set_active_alert_and_enqueue
         calls = [0]
         seen_ids = []
 
-        def flaky_enq(event, **kwargs):
+        def flaky_atomic(event_id, timestamp, component, event_type, message, details, **kwargs):
             calls[0] += 1
-            seen_ids.append((calls[0], event.component, event.event_type, event.event_id, event.timestamp))
+            seen_ids.append((calls[0], component, event_type, event_id, timestamp))
             if calls[0] == 1:
                 raise sqlite3.OperationalError("transient busy")
-            return real_enq(event, **kwargs)
+            return real_atomic(event_id, timestamp, component, event_type, message, details, **kwargs)
 
-        run = self._observe(frames, extra_patches=[patch.object(monitor, "enqueue_event_with_status", side_effect=flaky_enq)])
+        run = self._observe(frames, extra_patches=[
+            # Patch monitor's import (not history_store's) — monitor did `from ... import`
+            patch.object(monitor, "set_active_alert_and_enqueue", side_effect=flaky_atomic),
+        ])
         self.assert_at(run, [(2, WIFI_OFFLINE), (3, WIFI_ONLINE)])
         # Event ID and original timestamp for cycle 2 wifi/alert match on retry.
         self.assertEqual(seen_ids[0][3], seen_ids[1][3])
@@ -973,11 +979,13 @@ class MonitorV53IntegrationTests(unittest.TestCase):
         self.assertEqual(len(run.outbox), 0)
 
     def test_35_outbox_full_rejection_and_retry_buffer_overflow_reported_honestly(self):
+        # GPT R-02: record_transition now uses set_active_alert_and_enqueue (atomic).
+        # We simulate failure via atomic function patch.
+        from nexus_core import history_store
         frames = [Frame(wifi=False), Frame(wifi=False), Frame(wifi=True), Frame(wifi=True), Frame(wifi=False), Frame(wifi=False)]
-        real_enq = monitor.enqueue_event_with_status
         calls = [0]
 
-        def fail_then_full(event, **kwargs):
+        def fail_then_full(event_id, timestamp, component, event_type, message, details, **kwargs):
             calls[0] += 1
             if calls[0] == 1:
                 raise sqlite3.OperationalError("write lock")
@@ -986,7 +994,9 @@ class MonitorV53IntegrationTests(unittest.TestCase):
         run = self._observe(
             frames,
             max_retry_buffer=1,
-            extra_patches=[patch.object(monitor, "enqueue_event_with_status", side_effect=fail_then_full)],
+            extra_patches=[
+                patch.object(monitor, "set_active_alert_and_enqueue", side_effect=fail_then_full),
+            ],
         )
         self.assertIn("CRITICAL: retry buffer full", run.log)
         self.assertIn("CRITICAL: durable outbox full during retry", run.log)

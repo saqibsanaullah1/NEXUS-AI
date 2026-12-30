@@ -45,12 +45,14 @@ from nexus_core import event_store, history_store
 from nexus_core.alert_policy import AlertPolicy
 from nexus_core.event_store import initialize_events
 from nexus_core.history_store import (
+    OutboxFullError,
     initialize,
     save_reading,
     cleanup_old_readings,
     set_active_alert,
     clear_active_alert,
     load_active_alerts,
+    set_active_alert_and_enqueue,
 )
 from nexus_core.internet_monitor import check_internet
 from nexus_core.network_monitor import get_network_status
@@ -108,8 +110,7 @@ _REQUIRED_EVENT_COLUMNS = (
 )
 
 
-class OutboxFullError(RuntimeError):
-    """Raised when the durable SQLite outbox has reached its configured bound."""
+
 
 
 class StartupRecoveryError(RuntimeError):
@@ -703,7 +704,7 @@ def main() -> int:
         return 1
 
     active: dict[str, str] = {}
-    # P1-C: restore active alerts from DB (survives restart)
+    # GPT R-03: state restore fail-safe — abort startup on failure
     try:
         restored = load_active_alerts()
         active.update(restored)
@@ -715,9 +716,14 @@ def main() -> int:
             )
     except Exception as exc:
         print(
-            f"[{now()}] State restore error: {type(exc).__name__} {exc}",
+            f"[{now()}] CRITICAL: State restore failed: {type(exc).__name__} {exc}",
             flush=True,
         )
+        print(
+            f"[{now()}] Aborting startup — cannot proceed without alert state",
+            flush=True,
+        )
+        return 1
     retry_buffer: deque[PendingEvent] = deque()
     retry_overflow_count = 0
     outbox_overflow_count = 0
@@ -788,7 +794,16 @@ def main() -> int:
                 return flushed
             event = retry_buffer[0]
             try:
-                enqueue_event_with_status(event, max_pending=MAX_PENDING_EVENTS)
+                # GPT R-02: use atomic function (state + event) for retry too
+                set_active_alert_and_enqueue(
+                    event.event_id,
+                    event.timestamp,
+                    event.component,
+                    event.event_type,
+                    event.message,
+                    event.details,
+                    max_pending=MAX_PENDING_EVENTS,
+                )
             except OutboxFullError as exc:
                 outbox_overflow_count += 1
                 print(
@@ -814,7 +829,7 @@ def main() -> int:
         message: str,
         details: str | None = None,
     ) -> None:
-        """Persist transition durably (or retain in FIFO retry buffer) and notify once."""
+        """Persist transition atomically (state + outbox) or retain in FIFO retry buffer."""
         nonlocal outbox_overflow_count
         observed_at = datetime.now().isoformat(timespec="seconds")
         event = PendingEvent(
@@ -826,12 +841,22 @@ def main() -> int:
             details=details,
         )
 
-        # Preserve strict FIFO order when earlier transitions await retry.
+        # GPT R-02: atomic state + event when retry buffer is empty.
+        # If retry buffer has items, use FIFO path (preserve order).
         if retry_buffer:
             retain_for_retry(event, reason="earlier transition awaiting retry")
         else:
             try:
-                enqueue_event_with_status(event, max_pending=MAX_PENDING_EVENTS)
+                # Atomic: monitor_state + event_outbox in ONE transaction
+                set_active_alert_and_enqueue(
+                    event.event_id,
+                    event.timestamp,
+                    event.component,
+                    event.event_type,
+                    event.message,
+                    event.details,
+                    max_pending=MAX_PENDING_EVENTS,
+                )
             except OutboxFullError as exc:
                 outbox_overflow_count += 1
                 print(
@@ -903,24 +928,10 @@ def main() -> int:
                         notice = message + ("\n" + details if details else "")
                         print(f"[{now()}] ALERT: {notice}", flush=True)
                         active[component] = message
-                        try:
-                            set_active_alert(component, message)
-                        except Exception as exc:
-                            print(
-                                f"[{now()}] State persist error: {type(exc).__name__}",
-                                flush=True,
-                            )
                         record_transition(component, "alert", message, details or None)
                     elif event_type == "recovered":
                         print(f"[{now()}] RECOVERED: {component}", flush=True)
                         active.pop(component, None)
-                        try:
-                            clear_active_alert(component)
-                        except Exception as exc:
-                            print(
-                                f"[{now()}] State clear error: {type(exc).__name__}",
-                                flush=True,
-                            )
                         record_transition(
                             component, "recovered", f"{component} normal ho gaya."
                         )
@@ -937,13 +948,6 @@ def main() -> int:
                 for component, message in other_issues.items():
                     if component not in active:
                         active[component] = message
-                        try:
-                            set_active_alert(component, message)
-                        except Exception as exc:
-                            print(
-                                f"[{now()}] State persist error: {type(exc).__name__}",
-                                flush=True,
-                            )
                         record_transition(component, "alert", message)
 
                 for component in ("storage", "wifi", "internet"):
@@ -951,13 +955,6 @@ def main() -> int:
                         if component == "internet" and internet_state != "available":
                             continue
                         active.pop(component, None)
-                        try:
-                            clear_active_alert(component)
-                        except Exception as exc:
-                            print(
-                                f"[{now()}] State clear error: {type(exc).__name__}",
-                                flush=True,
-                            )
                         record_transition(
                             component, "recovered", f"{component} normal ho gaya."
                         )

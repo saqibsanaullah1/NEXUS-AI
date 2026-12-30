@@ -303,22 +303,36 @@ def handshake(conn):
             key, value = line.split(":", 1)
             headers[key.strip().lower()] = value.strip()
 
+    # GPT S-02: strict WebSocket handshake validation
     if headers.get("upgrade", "").lower() != "websocket":
         conn.sendall(b"HTTP/1.1 426 Upgrade Required\r\nContent-Length: 9\r\n\r\nNEXUS WS\n")
+        return False
+    if headers.get("connection", "").lower() != "upgrade":
+        conn.sendall(b"HTTP/1.1 400 Bad Request\r\nContent-Length: 14\r\n\r\nBad connection")
+        return False
+    if headers.get("sec-websocket-version", "") != "13":
+        conn.sendall(b"HTTP/1.1 400 Bad Request\r\nContent-Length: 15\r\n\r\nBad WS version")
+        return False
+    if not path.startswith("/ws"):
+        conn.sendall(b"HTTP/1.1 404 Not Found\r\nContent-Length: 9\r\n\r\nNot found")
+        return False
+
+    key = headers.get("sec-websocket-key", "")
+    if len(key) != 24:
+        conn.sendall(b"HTTP/1.1 400 Bad Request\r\nContent-Length: 13\r\n\r\nBad WS key len")
         return False
 
     token = ""
     auth = headers.get("authorization", "")
     if auth.lower().startswith("bearer "):
         token = auth[7:].strip()
+    # Keep query string fallback for backward compat (app uses header anyway)
     if not token and "token=" in path:
         token = path.split("token=", 1)[1].split("&")[0]
 
     if not TOKEN or not hmac.compare_digest(token.encode(), TOKEN.encode()):
         conn.sendall(b"HTTP/1.1 401 Unauthorized\r\nContent-Length: 12\r\n\r\nUnauthorized")
         return False
-
-    key = headers.get("sec-websocket-key", "")
     accept = base64.b64encode(
         hashlib.sha1((key + WS_GUID).encode("ascii")).digest()
     ).decode("ascii")
