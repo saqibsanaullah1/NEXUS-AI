@@ -4,6 +4,29 @@ All notable changes to this project are documented in this file.
 
 ---
 
+## [5.3.5] — 2026-12-30 — `v5.3.5`
+
+### Fixed (Claude P2 Audit)
+- **Per-client command limit**: `MAX_COMMANDS_PER_CLIENT = 2` (per-client semaphore, no single-client starvation)
+- **Global command queue bound**: `_command_slots` semaphore
+- **Icon path import**: `from pathlib import Path` moved to top-level (fix icon serve crash)
+- **Connection header token list**: `keep-alive, Upgrade` now accepted
+- **DashboardIconRegression** test added
+- 80/80 tests pass
+
+---
+
+## [5.3.4] — 2026-12-30 — `v5.3.4`
+
+### Fixed (P1)
+- **N-01**: Duplicate `event_id` check BEFORE state update (atomic transaction)
+- **Systemd units**: consistent `venv_v5_3_prod` path + `StartLimitBurst`
+- **README**: IP placeholder, `loginctl enable-linger`, MIT license reference
+- **WS**: removed `?token=` query fallback (header-only auth)
+- 77/77 tests pass
+
+---
+
 ## [5.3.3] — 2026-12-30 — `v5.3.3`
 
 ### Fixed (GPT P0 Audit)
