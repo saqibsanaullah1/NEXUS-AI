@@ -9,6 +9,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from nexus_core.internet_monitor import check_internet
 from nexus_core.network_monitor import get_network_status
 from nexus_core.system_monitor import get_system_status
+from nexus_core.proactive_monitor_v5_3 import __version__ as BACKEND_VERSION
 from nexus_core.process_analyzer import analyze_processes
 from nexus_core import event_store
 
@@ -66,6 +67,7 @@ def build_status():
         "network": network,
         "internet": _internet(),
         "timestamp": int(time.time()),
+        "version": BACKEND_VERSION,
     }
 
 PAGE = """<!doctype html>

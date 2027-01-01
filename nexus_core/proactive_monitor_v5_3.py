@@ -62,8 +62,8 @@ from nexus_core.system_monitor import get_system_status
 
 __project__ = "NEXUS-AI"
 __component__ = "Proactive Monitoring Engine"
-__version__ = "5.3.0"
-__release_tag__ = "nexus-pm-v5.3.0"
+__version__ = "5.3.6"
+__release_tag__ = "v5.3.6"
 __code_identity__ = "NEXUS-PM-5.3.0-DURABLE-SQLITE-OUTBOX"
 
 MODULE_METADATA: dict[str, Any] = {
