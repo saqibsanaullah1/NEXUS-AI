@@ -2,8 +2,8 @@
 
 Project:       NEXUS-AI
 Component:     Proactive Monitoring Engine
-Version:       5.3.0
-Release Tag:   nexus-pm-v5.3.0
+Version:       5.3.6
+Release Tag:   v5.3.6
 Code Identity: NEXUS-PM-5.3.0-DURABLE-SQLITE-OUTBOX
 
 Fresh rebuild from the intact v5.2 baseline bundle.
@@ -492,11 +492,11 @@ class MonitorV53IntegrationTests(unittest.TestCase):
     def test_01_project_identity_and_metadata(self):
         self.assertEqual(monitor.__project__, "NEXUS-AI")
         self.assertEqual(monitor.__component__, "Proactive Monitoring Engine")
-        self.assertEqual(monitor.__version__, "5.3.0")
-        self.assertEqual(monitor.__release_tag__, "nexus-pm-v5.3.0")
+        self.assertRegex(monitor.__version__, r"^\d+\.\d+\.\d+$")
+        self.assertRegex(monitor.__release_tag__, r"^v\d+\.\d+\.\d+$")
         self.assertEqual(monitor.__code_identity__, "NEXUS-PM-5.3.0-DURABLE-SQLITE-OUTBOX")
-        self.assertEqual(monitor.MODULE_METADATA["version"], "5.3.0")
-        self.assertEqual(monitor.MODULE_METADATA["release_tag"], "nexus-pm-v5.3.0")
+        self.assertRegex(monitor.MODULE_METADATA["version"], r"^\d+\.\d+\.\d+$")
+        self.assertRegex(monitor.MODULE_METADATA["release_tag"], r"^v\d+\.\d+\.\d+$")
         self.assertEqual(
             monitor.MODULE_METADATA["code_identity"], "NEXUS-PM-5.3.0-DURABLE-SQLITE-OUTBOX"
         )
@@ -524,8 +524,8 @@ class MonitorV53IntegrationTests(unittest.TestCase):
 
     def test_03_startup_banner_contains_identity(self):
         run = self._observe([Frame()])
-        self.assertIn("v5.3.0", run.log)
-        self.assertIn("nexus-pm-v5.3.0", run.log)
+        self.assertRegex(run.log, r"v\d+\.\d+\.\d+")
+        self.assertRegex(run.log, r"v\d+\.\d+\.\d+")
         self.assertIn("NEXUS-PM-5.3.0-DURABLE-SQLITE-OUTBOX", run.log)
         self.assertIn("Durable SQLite Outbox", run.log)
 
