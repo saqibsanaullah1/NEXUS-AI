@@ -1,7 +1,7 @@
 # NEXUS-AI — Local-First Proactive Monitoring System
 
-**Version:** 5.3.5
-**Release Tags:** v5.3.5, v5.3.4, v5.3.3, v5.3.2, v5.3.1, nexus-pm-v5.3.0, v5.2-stable
+**Version:** 5.3.7
+**Release Tags:** v5.3.7, v5.3.6, v5.3.5, v5.3.4, v5.3.3, v5.3.2, v5.3.1, nexus-pm-v5.3.0, v5.2-stable
 
 ---
 
@@ -137,7 +137,9 @@ Note: Linux path `~/.local/share/nexus-ai/history.db` — 30 days retention.
 | v5.3.2 | 5.3.2 | 2026-12-30 | + Ping loop fix, policy state restore, Termux wifi_present | Stable |
 | v5.3.3 | 5.3.3 | 2026-12-30 | + HTTP validation, WS handshake, state fail-safe, atomic state+event | Stable |
 | v5.3.4 | 5.3.4 | 2026-12-30 | + Duplicate-state ordering, systemd units, header-only auth | Stable |
-| v5.3.5 | 5.3.5 | 2026-12-30 | + Pong match, bounded workers, frame validation, Windows/Termux wifi_present | **Current** |
+| v5.3.5 | 5.3.5 | 2026-12-30 | + Pong match, bounded workers, frame validation, Windows/Termux wifi_present | Stable |
+| v5.3.6 | 5.3.6 | 2027-01-01 | + Version field in /api/status, archive 30 legacy files, CHANGELOG v5.3.4/v5.3.5 | Stable |
+| v5.3.7 | 5.3.7 | 2027-01-01 | + __version__ 5.3.7, version-agnostic tests | **Current** |
 
 ### Version Switching
 

@@ -4,6 +4,34 @@ All notable changes to this project are documented in this file.
 
 ---
 
+## [5.3.7] — 2027-01-01 — `v5.3.7`
+
+### Changed
+- `__version__` 5.3.6 → 5.3.7
+- `__release_tag__` v5.3.6 → v5.3.7
+- 80/80 tests pass (version-agnostic)
+
+---
+
+## [5.3.6] — 2027-01-01 — `v5.3.6`
+
+### Added
+- `/api/status` includes `version` field (from `__version__`)
+- WS status message includes `version` (pass-through from /api/status)
+- 30 legacy files archived (`archive/`)
+
+### Changed
+- `__version__` 5.3.0 → 5.3.6
+- `__release_tag__` nexus-pm-v5.3.0 → v5.3.6
+- Tests version-agnostic (regex for semver)
+- 80/80 tests pass
+
+### Docs
+- CHANGELOG v5.3.4 + v5.3.5 sections added
+- README v5.3.5 update (English, order, venv name)
+
+---
+
 ## [5.3.5] — 2026-12-30 — `v5.3.5`
 
 ### Fixed (Claude P2 Audit)
